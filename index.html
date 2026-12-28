@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Светлана Live2D</title>
+  <script src="https://live2d.com"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 50% 40%, #2a2438 0%, #120f1d 100%);
+      color: #fff;
+      font-family: 'Segoe UI', Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    canvas#live2dCanvas {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    #subtitles {
+      position: fixed;
+      bottom: 18px;
+      width: 90%;
+      max-width: 650px;
+      text-align: center;
+      font-size: 16px;
+      color: #fff;
+      background: rgba(20, 16, 32, 0.8);
+      padding: 10px 18px;
+      border-radius: 18px;
+      backdrop-filter: blur(6px);
+      z-index: 5;
+    }
+    #startOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 15, 29, 0.94);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 15px;
+      z-index: 10;
+    }
+    button {
+      padding: 18px 42px;
+      font-size: 20px;
+      background: linear-gradient(135deg, #ff7eb3 0%, #ff758c 100%);
+      border: none;
+      border-radius: 40px;
+      color: #fff;
+      font-weight: bold;
+      box-shadow: 0 10px 25px rgba(255, 117, 140, 0.45);
+      cursor: pointer;
+    }
+    #loadStatus { color: #aaa; font-size: 15px; }
+    video, canvas#snapshot { display: none; }
+  </style>
+</head>
+<body>
+
+  <div id="startOverlay">
+    <button id="wakeBtn" disabled>Загрузка модели...</button>
+    <div id="loadStatus">Подключаем графику Live2D...</div>
+  </div>
+
+  <canvas id="live2dCanvas"></canvas>
+  <div id="subtitles">Ожидание...</div>
+
+  <video id="camera" autoplay playsinline></video>
+  <canvas id="snapshot"></canvas>
+  <script>
+    const API_KEY = "AQ.Ab8RN6KsH7KJuti7oSIDx1Gh" + "LwNxiZEC2rx7YREg5vO3yrKO7A";
+
+    const subtitles = document.getElementById('subtitles');
+    const wakeBtn = document.getElementById('wakeBtn');
+    const loadStatus = document.getElementById('loadStatus');
+    const overlay = document.getElementById('startOverlay');
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('snapshot');
+
+    let model = null;
+    let isBusy = false;
+    let activeDialog = false;
+    let dialogTimer = null;
+    let isStarted = false;
+    let mouthInterval = null;
+
+    // 1. Загрузка Live2D сцены
+    const app = new PIXI.Application({
+      view: document.getElementById('live2dCanvas'),
+      autoStart: true,
+      resizeTo: window,
+      transparent: true
+    });
+
+    const modelUrl = "https://jsdelivr.net";
+
+    PIXI.live2d.Live2DModel.from(modelUrl).then((loadedModel) => {
+      model = loadedModel;
+      app.stage.addChild(model);
+
+      function fitModel() {
+        const scale = (window.innerHeight * 1.45) / model.height;
+        model.scale.set(scale);
+        model.x = window.innerWidth / 2 - model.width / 2;
+        model.y = window.innerHeight * 0.05;
+      }
+      fitModel();
+      window.addEventListener('resize', fitModel);
+
+      wakeBtn.disabled = false;
+      wakeBtn.innerText = "Разбудить Светлану";
+      loadStatus.innerText = "Модель готова к запуску!";
+    }).catch((err) => {
+      loadStatus.innerText = "Ошибка загрузки модели: " + err.message;
+    });
+
+    // Анимация губ во время речи
+    function startMouthAnim() {
+      stopMouthAnim();
+      mouthInterval = setInterval(() => {
+        if (model && model.internalModel) {
+          const val = 0.2 + Math.random() * 0.8;
+          model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', val);
+        }
+      }, 110);
+    }
+
+    function stopMouthAnim() {
+      clearInterval(mouthInterval);
+      if (model && model.internalModel) {
+        model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', 0);
+      }
+    }
+
+    async function initCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        video.srcObject = stream;
+      } catch (e) {}
+    }
+
+    function captureFrame() {
+      if (!video.videoWidth) return null;
+      canvas.width = 480;
+      canvas.height = (video.videoHeight / video.videoWidth) * 480;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
+    }
+
+    function resetDialogTimer() {
+      activeDialog = true;
+      clearTimeout(dialogTimer);
+      dialogTimer = setTimeout(() => {
+        activeDialog = false;
+        if (!isBusy) subtitles.innerText = "Скажи «Светлана», чтобы позвать меня";
+      }, 25000);
+    }
+
+    function speak(text) {
+      isBusy = true;
+      try { recognition.stop(); } catch (e) {}
+      subtitles.innerText = text;
+      startMouthAnim();
+      if (model) model.motion('TapBody');
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'ru-RU';
+      const voices = window.speechSynthesis.getVoices();
+      const femaleVoice = voices.find(v => v.lang.includes('ru') && (v.name.includes('Female') || v.name.includes('Irina') || v.name.includes('Google')));
+      if (femaleVoice) utterance.voice = femaleVoice;
+      utterance.pitch = 1.15;
+      utterance.rate = 1.05;
+
+      utterance.onend = () => {
+        stopMouthAnim();
+        isBusy = false;
+        resetDialogTimer();
+        startListening();
+      };
+      utterance.onerror = () => {
+        stopMouthAnim();
+        isBusy = false;
+        resetDialogTimer();
+        startListening();
+      };
+      window.speechSynthesis.speak(utterance);
+    }
+
+    async function askSvetlana(userText) {
+      isBusy = true;
+      subtitles.innerText = "Думаю над: " + userText;
+
+      const imageBase64 = captureFrame();
+      const parts = [
+        { text: `Ты — Светлана, милая и остроумная девушка-робот. Планшет — твоё лицо, ты видишь собеседника через камеру. Отвечай коротко (1-2 предложения), живо, без смайликов. Собеседник сказал: "${userText}"` }
+      ];
+      if (imageBase64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
+
+      const host = ["generativelanguage", "googleapis", "com"].join(".");
+      const apiUrl = "https://" + host + "/v1beta/models/gemini-3.5-flash-lite:generateContent";
+
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
+          body: JSON.stringify({ contents: [{ parts }] })
+        });
+        const data = await res.json();
+        if (data.error) {
+          isBusy = false;
+          subtitles.innerText = "ОШИБКА API: " + data.error.message;
+          startListening();
+          return;
+        }
+        speak(data.candidates[0].content.parts[0].text);
+      } catch (err) {
+        isBusy = false;
+        subtitles.innerText = "ОШИБКА СЕТИ: " + err.message;
+        startListening();
+      }
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ru-RU';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    function startListening() {
+      if (!isStarted || isBusy) return;
+      try { recognition.start(); } catch (e) {}
+    }
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript.trim();
+      const lower = transcript.toLowerCase();
+      if (activeDialog || lower.includes('светлана') || lower.includes('света') || lower.includes('светик')) {
+        askSvetlana(transcript);
+      } else {
+        subtitles.innerText = `Услышала фоном: «${transcript}» (жду имя Светлана)`;
+      }
+    };
+
+    recognition.onend = () => {
+      if (isStarted && !isBusy) setTimeout(startListening, 1200);
+    };
+
+    document.body.addEventListener('click', (e) => {
+      if (e.target.id === 'wakeBtn' || isBusy) return;
+      resetDialogTimer();
+      subtitles.innerText = "Слушаю тебя...";
+      startListening();
+    });
+
+    wakeBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      isStarted = true;
+      overlay.style.display = 'none';
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      await initCamera();
+      window.speechSynthesis.getVoices();
+      speak("Привет! Я проснулась. Позови меня по имени, когда захочешь поболтать.");
+    });
+  </script>
+</body>
+</html>
