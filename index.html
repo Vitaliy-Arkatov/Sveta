@@ -23,59 +23,28 @@
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
   </div>
   <div id="startOverlay">
-    <input type="password" class="key-field" id="groqInput" placeholder="1. Ключ Groq (gsk_...)" />
-    <input type="password" class="key-field" id="orInput" placeholder="2. Ключ OpenRouter (sk-or-v1-...)" />
-    <input type="password" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs (sk_...)" />
+    <input type="password" class="key-field" id="orInput" placeholder="1. Ключ OpenRouter (sk-or-v1-...)" />
+    <input type="password" class="key-field" id="elInput" placeholder="2. Ключ ElevenLabs (sk_...)" />
     <button id="wakeBtn">Разбудить Светлану</button>
   </div>
   <canvas id="faceCanvas"></canvas>
   <div id="subtitles">Спит...</div>
   <video id="camera" autoplay playsinline></video>
   <canvas id="snapshot"></canvas>
-
   <script>
-    window.onerror = function(msg) { document.getElementById('subtitles').innerText = "Сбой: " + msg; };
-
-    const faceCanvas = document.getElementById('faceCanvas');
-    const ctx = faceCanvas.getContext('2d');
-    const subtitles = document.getElementById('subtitles');
-    const wakeBtn = document.getElementById('wakeBtn');
-    const groqInput = document.getElementById('groqInput');
-    const orInput = document.getElementById('orInput');
-    const elInput = document.getElementById('elInput');
-    const overlay = document.getElementById('startOverlay');
-    const video = document.getElementById('camera');
-    const canvas = document.getElementById('snapshot');
-
-    let groqKey = localStorage.getItem('sveta_groq_key') || '';
-    let orKey = localStorage.getItem('sveta_api_key') || '';
-    let elKey = localStorage.getItem('sveta_el_key') || '';
-
-    if (groqKey) groqInput.style.display = 'none';
+    const faceCanvas = document.getElementById('faceCanvas'), ctx = faceCanvas.getContext('2d');
+    const subtitles = document.getElementById('subtitles'), wakeBtn = document.getElementById('wakeBtn');
+    const orInput = document.getElementById('orInput'), elInput = document.getElementById('elInput');
+    const overlay = document.getElementById('startOverlay'), video = document.getElementById('camera'), canvas = document.getElementById('snapshot');
+    let orKey = localStorage.getItem('sveta_api_key') || '', elKey = localStorage.getItem('sveta_el_key') || '';
     if (orKey) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
-
-    document.getElementById('resetKeyBtn').onclick = (e) => {
-      e.stopPropagation();
-      localStorage.removeItem('sveta_groq_key');
-      localStorage.removeItem('sveta_api_key');
-      localStorage.removeItem('sveta_el_key');
-      location.reload();
-    };
-
-    document.getElementById('memBtn').onclick = (e) => {
-      e.stopPropagation();
-      const m = localStorage.getItem('sveta_long_memory') || 'Пусто';
-      const ed = prompt("Память Светланы:", m);
-      if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim());
-    };
-
+    document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_api_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
+    document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
     let blink = 0, nextBlink = Date.now() + 3000, lx = 0, ly = 0, tlx = 0, tly = 0, phase = 0;
-
     function resize() { faceCanvas.width = window.innerWidth; faceCanvas.height = window.innerHeight; }
     window.onresize = resize; resize();
-
     function draw() {
       const w = faceCanvas.width, h = faceCanvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -85,24 +54,15 @@
       lx += (tlx - lx) * 0.08; ly += (tly - ly) * 0.08;
       if (Date.now() > nextBlink && state !== 'sleep') { blink = 1; nextBlink = Date.now() + 3000 + Math.random() * 3000; }
       blink *= 0.82;
-
       let col = state === 'listening' ? '#ff4081' : state === 'thinking' ? '#ffd166' : state === 'sleep' ? '#8c5368' : '#ff758c';
       const cx = w / 2, cy = h * 0.42, gap = Math.min(w * 0.22, 160), ew = Math.min(w * 0.13, 95);
       let eh = state === 'sleep' ? 8 : state === 'thinking' ? Math.min(h * 0.19, 120) * 0.45 : Math.max(8, Math.min(h * 0.19, 120) * (1 - blink));
-
       ctx.save(); ctx.shadowBlur = state === 'sleep' ? 10 : 35; ctx.shadowColor = col; ctx.fillStyle = col;
       [-1, 1].forEach(s => {
         const ex = cx + s * gap + lx, ey = cy + ly;
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, ew / 2, eh / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        if (state !== 'sleep' && eh > 25) {
-          ctx.fillStyle = 'rgba(255,255,255,0.85)';
-          ctx.beginPath(); ctx.arc(ex - ew * 0.18, ey - eh * 0.2, ew * 0.14, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = col;
-        }
+        ctx.beginPath(); ctx.ellipse(ex, ey, ew / 2, eh / 2, 0, 0, Math.PI * 2); ctx.fill();
+        if (state !== 'sleep' && eh > 25) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(ex - ew * 0.18, ey - eh * 0.2, ew * 0.14, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = col; }
       });
-
       const my = cy + Math.min(h * 0.24, 155), mw = Math.min(w * 0.24, 180);
       phase += 0.22; ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath();
       for (let x = -mw / 2; x <= mw / 2; x += 6) {
@@ -110,41 +70,30 @@
         let yo = state === 'speaking' ? Math.sin(x * 0.08 + phase) * 22 * norm : state === 'listening' ? 10 * norm : state === 'thinking' ? Math.sin(x * 0.05 + phase * 0.5) * 5 * norm : 0;
         if (x === -mw / 2) ctx.moveTo(cx + x, my + yo); else ctx.lineTo(cx + x, my + yo);
       }
-      ctx.stroke(); ctx.restore();
-      requestAnimationFrame(draw);
+      ctx.stroke(); ctx.restore(); requestAnimationFrame(draw);
     }
     draw();
-    // КОНЕЦ ЧАСТИ 1
-    async function initCamera() {
-      try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); } catch (e) {}
-    }
-
+    async function initCamera() { try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); } catch (e) {} }
     function captureFrame() {
       if (!video.videoWidth) return null;
       canvas.width = 360; canvas.height = (video.videoHeight / video.videoWidth) * 360;
       canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg', 0.55);
     }
-
     function resetTimer() {
       activeDialog = true; state = 'listening'; clearTimeout(dialogTimer);
       dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000);
     }
-
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-
     let curAudio = null;
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       window.speechSynthesis.cancel(); state = 'speaking'; subtitles.innerText = text;
-
       if (elKey) {
         try {
-          const elHost = ["api", "elevenlabs", "io"].join(".");
-          const res = await fetch("https://" + elHost + "/v1/text-to-speech/XrExE9yKIg1WjnnlVkGX", {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
+          const res = await fetch("https://" + ["api", "elevenlabs", "io"].join(".") + "/v1/text-to-speech/XrExE9yKIg1WjnnlVkGX", {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
             body: JSON.stringify({ text: text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.45, similarity_boost: 0.78 } })
           });
           if (res.ok) {
@@ -158,69 +107,39 @@
       }
       fallbackSpeak(text);
     }
-
     function fallbackSpeak(text) {
-      const seHost = ["api", "streamelements", "com"].join(".");
-      const a = new Audio("https://" + seHost + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
+      const a = new Audio("https://" + ["api", "streamelements", "com"].join(".") + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
       curAudio = a; a.onended = finishSpeak;
       a.onerror = () => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); };
       a.play().catch(finishSpeak);
     }
-
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking'; subtitles.innerText = "Думаю...";
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
       const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
-
       chatHistory.push({ role: "user", content: userText });
-      if (chatHistory.length > 14) chatHistory = chatHistory.slice(-14);
-
+      if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
       let reply = "", errTxt = "";
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
-
-      if (isVis && orKey) {
-        try {
-          const img = captureFrame();
-          const content = [{ type: "text", text: userText }];
-          if (img) content.push({ type: "image_url", image_url: { url: img } });
-          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
-            body: JSON.stringify({ models: ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free", "openrouter/free"], messages: [{ role: "system", content: sys }, { role: "user", content: content }] })
-          });
-          const d = await res.json();
-          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
-          else if (d.error) errTxt = d.error.message;
-        } catch (e) { errTxt = e.message; }
+      const apiUrl = "https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions";
+      async function callOR(withImg) {
+        const msgs = [{ role: "system", content: sys }, ...chatHistory.slice(0, -1)];
+        const lastContent = [{ type: "text", text: userText }];
+        if (withImg) { const img = captureFrame(); if (img) lastContent.push({ type: "image_url", image_url: { url: img } }); }
+        msgs.push({ role: "user", content: lastContent });
+        const res = await fetch(apiUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
+          body: JSON.stringify({ models: withImg ? ["google/gemma-3-27b-it:free", "meta-llama/llama-3.2-11b-vision-instruct:free", "openrouter/free"] : ["openrouter/free", "google/gemma-3-27b-it:free"], messages: msgs })
+        });
+        return await res.json();
       }
-
-      if (!reply && groqKey) {
-        try {
-          const gHost = ["api", "groq", "com"].join(".");
-          let mod = "llama-3.1-8b-instant";
-          try {
-            const mRes = await fetch("https://" + gHost + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
-            const mData = await mRes.json();
-            if (mData.data) {
-              const ids = mData.data.map(m => m.id);
-              const f = ["meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"].find(p => ids.includes(p)) || ids.find(id => /(llama|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|qwen)/i.test(id));
-              if (f) mod = f;
-            }
-          } catch (e) {}
-
-          const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey },
-            body: JSON.stringify({ model: mod, temperature: 0.75, messages: [{ role: "system", content: sys }, ...chatHistory] })
-          });
-          const d = await res.json();
-          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
-          else if (d.error) errTxt = d.error.message;
-        } catch (e) { errTxt = e.message; }
-      }
-
-      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "пустой ответ"); startListen(); return; }
-
+      try {
+        let d = await callOR(isVis);
+        if ((!d.choices || !d.choices[0]) && isVis) d = await callOR(false);
+        if (d.choices && d.choices[0] && d.choices[0].message) reply = d.choices[0].message.content.trim();
+        else if (d.error) errTxt = d.error.message;
+      } catch (e) { errTxt = e.message; }
+      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "повтори еще раз"); startListen(); return; }
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) {
         const old = localStorage.getItem('sveta_long_memory') || '';
@@ -230,7 +149,6 @@
       chatHistory.push({ role: "assistant", content: reply });
       speak(reply);
     }
-
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = SR ? new SR() : null;
     if (rec) {
@@ -243,24 +161,16 @@
       rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 1200); };
     }
     function startListen() { if (rec && isStarted && !isBusy) try { rec.start(); } catch (e) {} }
-
-    document.body.onclick = (e) => {
-      if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return;
-      resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen();
-    };
-
+    document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
     wakeBtn.onclick = async (e) => {
       e.stopPropagation();
-      if (!groqKey) {
-        if (!groqInput.value.trim()) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
-        groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey);
-      }
       if (!orKey && orInput.value.trim()) { orKey = orInput.value.trim(); localStorage.setItem('sveta_api_key', orKey); }
       if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
+      if (!orKey) { alert("Вставь ключ OpenRouter (sk-or-v1-...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       await initCamera();
-      speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
+      speak("Ну привет! Теперь всё настроено как надо. О чём поболтаем?");
     };
   </script>
 </body>
