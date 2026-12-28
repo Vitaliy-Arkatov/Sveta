@@ -77,8 +77,19 @@
       ctx.stroke(); ctx.restore(); requestAnimationFrame(draw);
     }
     draw();
-    async function initCamera() { try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); } catch (e) {} }
-    function captureFrame() { if (!video.videoWidth) return null; canvas.width = 360; canvas.height = (video.videoHeight / video.videoWidth) * 360; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.55); }
+        async function initCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+      } catch (e) { subtitles.innerText = "Камера заблокирована: " + e.message; }
+    }
+    function captureFrame() {
+      if (!video.videoWidth) return null;
+      canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.7);
+    }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
     let curAudio = null;
@@ -99,21 +110,26 @@
     }
     function fallbackSpeak(text) { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     async function askSvetlana(userText) {
-      isBusy = true; state = 'thinking'; subtitles.innerText = "Думаю...";
+      isBusy = true; state = 'thinking';
+      const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
+      const img = isVis ? captureFrame() : null;
+      subtitles.innerText = isVis ? (img ? "Смотрю в камеру..." : "Камера не готова, думаю...") : "Думаю...";
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
       const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
       let reply = "", errTxt = "";
-      const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
-      if (isVis && orKey) {
+      if (img && orKey) {
         try {
-          const img = captureFrame(); const content = [{ type: "text", text: userText }];
-          if (img) content.push({ type: "image_url", image_url: { url: img } });
-          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey }, body: JSON.stringify({ model: "google/gemma-3-27b-it:free", messages: [{ role: "system", content: sys }, { role: "user", content: content }] }) });
+          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
+            body: JSON.stringify({ models: ["google/gemma-3-27b-it:free", "openrouter/free"], messages: [{ role: "system", content: sys }, { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: img } }] }] })
+          });
           const d = await res.json();
-          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
-        } catch (e) {}
+          if (d.choices && d.choices[0] && d.choices[0].message) reply = d.choices[0].message.content.trim();
+          else if (d.error) errTxt = "Камера (OR): " + d.error.message;
+        } catch (e) { errTxt = "Камера сеть: " + e.message; }
       }
       if (!reply && groqKey) {
         try {
@@ -156,3 +172,5 @@
   </script>
 </body>
 </html>
+
+
