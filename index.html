@@ -357,7 +357,7 @@
     }
 
     function needsVision(text) {
-      return /(посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(text);
+      return /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(text);
     }
 
     async function askSvetlana(userText) {
@@ -376,7 +376,6 @@
       let reply = "";
       let lastErr = "";
 
-      // 1. Если просят посмотреть — пробуем зрение через OpenRouter
       if (needsVision(userText) && orKey) {
         try {
           const imageDataUrl = captureFrame();
@@ -410,7 +409,6 @@
         }
       }
 
-      // 2. Основной быстрый мозг Groq (срабатывает всегда, даже если зрение временно занято)
       if (!reply && groqKey) {
         try {
           const gHost = ["api", "groq", "com"].join(".");
@@ -425,10 +423,9 @@
               const preferred = [
                 "meta-llama/llama-4-maverick-17b-128e-instruct",
                 "meta-llama/llama-4-scout-17b-16e-instruct",
-                "qwen/qwen3-32b",
                 "llama-3.1-8b-instant"
               ];
-              const found = preferred.find(p => ids.includes(p)) || ids.find(id => /(llama|qwen|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
+              const found = preferred.find(p => ids.includes(p)) || ids.find(id => /(llama|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|qwen)/i.test(id));
               if (found) activeModel = found;
             }
           } catch (e) {}
@@ -523,10 +520,11 @@
       }
       if (!elKey && elInput.value.trim()) {
         elKey = elInput.value.trim();
-localStorage.setItem('sveta_el_key', elKey);
-}
-isStarted = true;
-overlay.style.display = 'none';
+        localStorage.setItem('sveta_el_key', elKey);
+      }
+
+      isStarted = true;
+      overlay.style.display = 'none';
 if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
 await initCamera();
 speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
