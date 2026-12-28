@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Светлана Live2D</title>
+  <title>Светлана</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
     body {
       margin: 0;
-      background: radial-gradient(circle at 50% 40%, #2a2438 0%, #120f1d 100%);
+      background-color: #07080c;
       color: #fff;
       font-family: 'Segoe UI', Roboto, sans-serif;
       overflow: hidden;
@@ -19,145 +19,176 @@
       justify-content: center;
       cursor: pointer;
     }
-    canvas#live2dCanvas {
+    canvas#faceCanvas {
       width: 100vw;
       height: 100vh;
       display: block;
     }
     #subtitles {
       position: fixed;
-      bottom: 18px;
+      bottom: 22px;
       width: 90%;
-      max-width: 650px;
+      max-width: 680px;
       text-align: center;
-      font-size: 16px;
-      color: #fff;
-      background: rgba(20, 16, 32, 0.82);
-      padding: 10px 18px;
-      border-radius: 18px;
-      backdrop-filter: blur(6px);
+      font-size: 17px;
+      color: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.07);
+      padding: 12px 20px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 117, 140, 0.3);
       z-index: 5;
     }
     #startOverlay {
       position: fixed;
       inset: 0;
-      background: rgba(18, 15, 29, 0.94);
+      background: rgba(7, 8, 12, 0.95);
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 15px;
       z-index: 10;
     }
     button {
-      padding: 18px 42px;
-      font-size: 20px;
+      padding: 20px 46px;
+      font-size: 22px;
       background: linear-gradient(135deg, #ff7eb3 0%, #ff758c 100%);
       border: none;
-      border-radius: 40px;
+      border-radius: 45px;
       color: #fff;
       font-weight: bold;
-      box-shadow: 0 10px 25px rgba(255, 117, 140, 0.45);
+      box-shadow: 0 0 35px rgba(255, 117, 140, 0.5);
       cursor: pointer;
     }
-    button:disabled { opacity: 0.6; cursor: wait; }
-    #loadStatus { color: #bbb; font-size: 15px; }
     video, canvas#snapshot { display: none; }
   </style>
 </head>
 <body>
 
   <div id="startOverlay">
-    <button id="wakeBtn" disabled>Загрузка модели...</button>
-    <div id="loadStatus">Подключаем графику Live2D...</div>
+    <button id="wakeBtn">Разбудить Светлану</button>
   </div>
 
-  <canvas id="live2dCanvas"></canvas>
-  <div id="subtitles">Ожидание...</div>
+  <canvas id="faceCanvas"></canvas>
+  <div id="subtitles">Спит...</div>
 
   <video id="camera" autoplay playsinline></video>
   <canvas id="snapshot"></canvas>
 
   <script>
-    const API_KEY = "AQ.Ab8RN6KsH7KJuti7oSIDx1Gh" + "LwNxiZEC2rx7YREg5vO3yrKO7A";
+    const OPENROUTER_KEY = "sk-or-v1-9cbc51268c75eec9a44029a86ba981" + "db2b5ee3ecb5dbafc843f47c625f1a56c5";
 
+    const faceCanvas = document.getElementById('faceCanvas');
+    const ctx = faceCanvas.getContext('2d');
     const subtitles = document.getElementById('subtitles');
     const wakeBtn = document.getElementById('wakeBtn');
-    const loadStatus = document.getElementById('loadStatus');
     const overlay = document.getElementById('startOverlay');
     const video = document.getElementById('camera');
     const canvas = document.getElementById('snapshot');
 
-    let model = null;
+    let state = 'sleep';
     let isBusy = false;
     let activeDialog = false;
     let dialogTimer = null;
     let isStarted = false;
-    let mouthInterval = null;
 
-    function loadScript(parts) {
-      return new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = "https://" + parts.join("/");
-        s.onload = resolve;
-        s.onerror = () => reject(new Error("Не загрузился: " + parts[parts.length - 1]));
-        document.head.appendChild(s);
+    let blinkAmount = 0;
+    let nextBlink = Date.now() + 3000;
+    let lookX = 0, lookY = 0, targetLookX = 0, targetLookY = 0;
+    let wavePhase = 0;
+
+    function resizeCanvas() {
+      faceCanvas.width = window.innerWidth;
+      faceCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function drawFace() {
+      const w = faceCanvas.width;
+      const h = faceCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (Math.random() < 0.015 && state !== 'sleep') {
+        targetLookX = (Math.random() - 0.5) * 26;
+        targetLookY = (Math.random() - 0.5) * 16;
+      }
+      if (state === 'thinking') { targetLookX = 22; targetLookY = -18; }
+      if (state === 'sleep') { targetLookX = 0; targetLookY = 0; }
+      lookX += (targetLookX - lookX) * 0.08;
+      lookY += (targetLookY - lookY) * 0.08;
+
+      if (Date.now() > nextBlink && state !== 'sleep') {
+        blinkAmount = 1;
+        nextBlink = Date.now() + 2800 + Math.random() * 3500;
+      }
+      blinkAmount *= 0.82;
+
+      let mainColor = '#ff758c';
+      if (state === 'listening') mainColor = '#ff4081';
+      if (state === 'thinking') mainColor = '#ffd166';
+      if (state === 'sleep') mainColor = '#8c5368';
+
+      const cx = w / 2;
+      const cy = h * 0.42;
+      const eyeGap = Math.min(w * 0.22, 160);
+      const eyeW = Math.min(w * 0.13, 95);
+      let eyeH = Math.min(h * 0.19, 120);
+
+      if (state === 'sleep') eyeH = 8;
+      else if (state === 'thinking') eyeH *= 0.45;
+      else eyeH = Math.max(8, eyeH * (1 - blinkAmount));
+
+      ctx.save();
+      ctx.shadowBlur = state === 'sleep' ? 10 : 35;
+      ctx.shadowColor = mainColor;
+      ctx.fillStyle = mainColor;
+
+      [-1, 1].forEach(side => {
+        const ex = cx + side * eyeGap + lookX;
+        const ey = cy + lookY;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(ex - eyeW / 2, ey - eyeH / 2, eyeW, eyeH, eyeW / 2);
+        } else {
+          ctx.ellipse(ex, ey, eyeW / 2, eyeH / 2, 0, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        if (state !== 'sleep' && eyeH > 25) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.beginPath();
+          ctx.arc(ex - eyeW * 0.18, ey - eyeH * 0.2, eyeW * 0.14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = mainColor;
+        }
       });
-    }
 
-    async function initEngine() {
-      try {
-        const h1 = ["cubism", "live2d", "com"].join(".");
-        const h2 = ["cdn", "jsdelivr", "net"].join(".");
-        await loadScript([h1, "sdk-web", "cubismcore", "live2dcubismcore.min.js"]);
-        await loadScript([h2, "npm", "pixi.js@6.5.10", "dist", "browser", "pixi.min.js"]);
-        await loadScript([h2, "npm", "pixi-live2d-display@0.4.0", "dist", "cubism4.min.js"]);
+      const mouthY = cy + Math.min(h * 0.24, 155);
+      wavePhase += 0.22;
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
 
-        const app = new PIXI.Application({
-          view: document.getElementById('live2dCanvas'),
-          autoStart: true,
-          resizeTo: window,
-          transparent: true
-        });
-
-        const modelUrl = "https://" + [h2, "gh", "guansss", "pixi-live2d-display", "test", "assets", "hiyori", "hiyori_pro_t10.model3.json"].join("/");
-        model = await PIXI.live2d.Live2DModel.from(modelUrl);
-        app.stage.addChild(model);
-
-        function fitModel() {
-          const scale = (window.innerHeight * 1.65) / model.height;
-          model.scale.set(scale);
-          model.x = window.innerWidth / 2 - model.width / 2;
-          model.y = window.innerHeight * 0.02;
+      const mouthW = Math.min(w * 0.24, 180);
+      for (let x = -mouthW / 2; x <= mouthW / 2; x += 6) {
+        const norm = 1 - Math.pow(x / (mouthW / 2), 2);
+        let yOffset = 0;
+        if (state === 'speaking') {
+          yOffset = Math.sin(x * 0.08 + wavePhase) * 22 * norm;
+        } else if (state === 'listening') {
+          yOffset = 10 * norm;
+        } else if (state === 'thinking') {
+          yOffset = Math.sin(x * 0.05 + wavePhase * 0.5) * 5 * norm;
         }
-        fitModel();
-        window.addEventListener('resize', fitModel);
-
-        wakeBtn.disabled = false;
-        wakeBtn.innerText = "Разбудить Светлану";
-        loadStatus.innerText = "Светлана готова!";
-      } catch (err) {
-        loadStatus.innerText = "Ошибка загрузки: " + err.message;
+        if (x === -mouthW / 2) ctx.moveTo(cx + x, mouthY + yOffset);
+        else ctx.lineTo(cx + x, mouthY + yOffset);
       }
-    }
-    initEngine();
-    function startMouthAnim() {
-      stopMouthAnim();
-      mouthInterval = setInterval(() => {
-        if (model && model.internalModel) {
-          const val = 0.25 + Math.random() * 0.75;
-          model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', val);
-        }
-      }, 110);
-    }
+      ctx.stroke();
+      ctx.restore();
 
-    function stopMouthAnim() {
-      clearInterval(mouthInterval);
-      if (model && model.internalModel) {
-        model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', 0);
-      }
+      requestAnimationFrame(drawFace);
     }
-
+    drawFace();
     async function initCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
@@ -169,22 +200,25 @@
       if (!video.videoWidth) return null;
       canvas.width = 480;
       canvas.height = (video.videoHeight / video.videoWidth) * 480;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
+      const ctxSnap = canvas.getContext('2d');
+      ctxSnap.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.65);
     }
 
     function resetDialogTimer() {
       activeDialog = true;
+      state = 'listening';
       clearTimeout(dialogTimer);
       dialogTimer = setTimeout(() => {
         activeDialog = false;
-        if (!isBusy) subtitles.innerText = "Скажи «Светлана», чтобы позвать меня";
+        if (!isBusy) {
+          state = 'sleep';
+          subtitles.innerText = "Скажи «Светлана», чтобы позвать меня";
+        }
       }, 25000);
     }
 
     function finishSpeaking() {
-      stopMouthAnim();
       isBusy = false;
       resetDialogTimer();
       startListening();
@@ -193,9 +227,8 @@
     function speak(text) {
       isBusy = true;
       try { recognition.stop(); } catch (e) {}
+      state = 'speaking';
       subtitles.innerText = text;
-      startMouthAnim();
-      if (model) model.motion('TapBody');
 
       const ttsHost = ["edge-tts-api", "travisvn", "com"].join(".");
       const ttsUrl = "https://" + ttsHost + "/?text=" + encodeURIComponent(text) + "&voice=ru-RU-SvetlanaNeural";
@@ -221,33 +254,57 @@
 
     async function askSvetlana(userText) {
       isBusy = true;
+      state = 'thinking';
       subtitles.innerText = "Думаю над: " + userText;
 
-      const imageBase64 = captureFrame();
-      const parts = [
-        { text: `Ты — Светлана, милая, живая и остроумная девушка-робот. Планшет — это твоё лицо, ты видишь собеседника через камеру. Отвечай коротко (1-2 предложения), естественно, с легкой улыбкой и живыми оборотами, без смайликов. Собеседник сказал: "${userText}"` }
+      const imageDataUrl = captureFrame();
+      const userContent = [
+        { type: "text", text: userText }
       ];
-      if (imageBase64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
+      if (imageDataUrl) {
+        userContent.push({
+          type: "image_url",
+          image_url: { url: imageDataUrl }
+        });
+      }
 
-      const host = ["generativelanguage", "googleapis", "com"].join(".");
-      const apiUrl = "https://" + host + "/v1beta/models/gemini-3.5-flash-lite:generateContent";
+      const orHost = ["openrouter", "ai"].join(".");
+      const apiUrl = "https://" + orHost + "/api/v1/chat/completions";
 
       try {
         const res = await fetch(apiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
-          body: JSON.stringify({ contents: [{ parts }] })
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + OPENROUTER_KEY
+          },
+          body: JSON.stringify({
+            models: ["google/gemma-3-27b-it:free", "openrouter/free"],
+            messages: [
+              {
+                role: "system",
+                content: "Ты — Светлана, милая, живая и остроумная девушка-робот. Планшет — это твоё лицо, ты видишь собеседника через фронтальную камеру. Отвечай коротко (1-2 предложения), естественно, на ты, с легким юмором и без смайликов."
+              },
+              {
+                role: "user",
+                content: userContent
+              }
+            ]
+          })
         });
         const data = await res.json();
         if (data.error) {
           isBusy = false;
-          subtitles.innerText = "ОШИБКА API: " + data.error.message;
+          state = 'sleep';
+          subtitles.innerText = "ОШИБКА ИИ: " + (data.error.message || JSON.stringify(data.error));
           startListening();
           return;
         }
-        speak(data.candidates[0].content.parts[0].text);
+        const reply = data.choices[0].message.content;
+        speak(reply);
       } catch (err) {
         isBusy = false;
+        state = 'sleep';
         subtitles.innerText = "ОШИБКА СЕТИ: " + err.message;
         startListening();
       }
