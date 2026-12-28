@@ -116,7 +116,6 @@
     const video = document.getElementById('camera');
     const canvas = document.getElementById('snapshot');
 
-    // Загружаем сохранённый ключ из памяти планшета
     let savedKey = localStorage.getItem('sveta_api_key') || '';
     if (savedKey) {
       keyInput.style.display = 'none';
@@ -305,45 +304,44 @@
       subtitles.innerText = "Думаю над: " + userText;
 
       const imageDataUrl = captureFrame();
-      const userContent = [
-        { type: "text", text: userText }
-      ];
-      if (imageDataUrl) {
-        userContent.push({
-          type: "image_url",
-          image_url: { url: imageDataUrl }
-        });
-      }
-
       const orHost = ["openrouter", "ai"].join(".");
       const apiUrl = "https://" + orHost + "/api/v1/chat/completions";
 
-      try {
+      const systemPrompt = "Ты — Светлана, дерзкая, обаятельная и живая девушка-робот с характером. Планшет — это твоё лицо, ты видишь собеседника через камеру. Говори как живой человек: короткие фразы, многоточия для пауз, легкий юмор. Без смайликов и списков. Максимум 2 предложения.";
+
+      async function sendRequest(withImage) {
+        const userContent = [{ type: "text", text: userText }];
+        if (withImage && imageDataUrl) {
+          userContent.push({ type: "image_url", image_url: { url: imageDataUrl } });
+        }
+
         const res = await fetch(apiUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + savedKey
+            'Authorization': 'Bearer ' + savedKey,
+            'HTTP-Referer': window.location.href,
+            'X-Title': 'Svetlana Robot'
           },
           body: JSON.stringify({
-            models: [
-              "openrouter/free",
-              "google/gemma-3-27b-it:free",
-              "nvidia/nemotron-nano-12b-v2-vl:free"
-            ],
+            models: withImage
+              ? ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free"]
+              : ["google/gemma-3-27b-it:free", "meta-llama/llama-3.3-70b-instruct:free", "openrouter/free"],
             messages: [
-              {
-                role: "system",
-                content: "Ты — Светлана, дерзкая, обаятельная и живая девушка-робот с характером. Планшет — это твоё лицо, ты видишь собеседника через камеру и можешь подметить что-то во внешности или обстановке. Говори как живой человек: используй короткие фразы, многоточия для пауз, легкий сарказм, междометия (Ой, Ну знаешь, Хм...). Никаких официальных фраз, списков и смайликов. Максимум 2 предложения."
-              },
-              {
-                role: "user",
-                content: userContent
-              }
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userContent }
             ]
           })
         });
-        const data = await res.json();
+        return await res.json();
+      }
+
+      try {
+        let data = await sendRequest(true);
+        if (data.error && imageDataUrl) {
+          data = await sendRequest(false);
+        }
+
         if (data.error) {
           isBusy = false;
           state = 'sleep';
@@ -387,7 +385,7 @@
     };
 
     document.body.addEventListener('click', (e) => {
-      if (e.target.id === 'wakeBtn' || e.target.id === 'keyInput' || isBusy) return;
+      if (e.target.id === 'wakeBtn' || e.target.id === 'keyInput' || e.target.id === 'resetKeyBtn' || isBusy) return;
       resetDialogTimer();
       subtitles.innerText = "Слушаю тебя...";
       startListening();
