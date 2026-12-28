@@ -6,116 +6,36 @@
   <title>Светлана</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
-    body {
-      margin: 0;
-      background-color: #07080c;
-      color: #fff;
-      font-family: 'Segoe UI', Roboto, sans-serif;
-      overflow: hidden;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    canvas#faceCanvas {
-      width: 100vw;
-      height: 100vh;
-      display: block;
-    }
-    #subtitles {
-      position: fixed;
-      bottom: 20px;
-      width: 92%;
-      max-width: 700px;
-      text-align: center;
-      font-size: 16px;
-      color: rgba(255, 255, 255, 0.92);
-      background: rgba(255, 255, 255, 0.07);
-      padding: 12px 18px;
-      border-radius: 20px;
-      border: 1px solid rgba(255, 117, 140, 0.3);
-      z-index: 5;
-    }
-    #startOverlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(7, 8, 12, 0.97);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      padding: 20px;
-      z-index: 10;
-    }
-    input.key-field {
-      width: 100%;
-      max-width: 440px;
-      padding: 13px 18px;
-      font-size: 15px;
-      border-radius: 25px;
-      border: 1px solid #ff758c;
-      background: #141622;
-      color: #fff;
-      outline: none;
-      text-align: center;
-      user-select: text;
-    }
-    button#wakeBtn {
-      padding: 18px 44px;
-      font-size: 20px;
-      background: linear-gradient(135deg, #ff7eb3 0%, #ff758c 100%);
-      border: none;
-      border-radius: 45px;
-      color: #fff;
-      font-weight: bold;
-      box-shadow: 0 0 35px rgba(255, 117, 140, 0.45);
-      cursor: pointer;
-      margin-top: 6px;
-    }
-    .top-btns {
-      position: fixed;
-      top: 12px;
-      right: 14px;
-      display: flex;
-      gap: 8px;
-      z-index: 6;
-    }
-    .mini-btn {
-      font-size: 12px;
-      color: rgba(255,255,255,0.45);
-      background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.18);
-      padding: 6px 12px;
-      border-radius: 12px;
-      cursor: pointer;
-    }
+    body { margin: 0; background: #07080c; color: #fff; font-family: sans-serif; overflow: hidden; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+    canvas#faceCanvas { width: 100vw; height: 100vh; display: block; }
+    #subtitles { position: fixed; bottom: 20px; width: 92%; max-width: 700px; text-align: center; font-size: 16px; color: #fff; background: rgba(255,255,255,0.08); padding: 12px 18px; border-radius: 20px; border: 1px solid rgba(255,117,140,0.35); z-index: 5; }
+    #startOverlay { position: fixed; inset: 0; background: rgba(7,8,12,0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; z-index: 10; }
+    input.key-field { width: 100%; max-width: 440px; padding: 13px 18px; font-size: 15px; border-radius: 25px; border: 1px solid #ff758c; background: #141622; color: #fff; outline: none; text-align: center; user-select: text; }
+    button#wakeBtn { padding: 18px 44px; font-size: 20px; background: linear-gradient(135deg, #ff7eb3, #ff758c); border: none; border-radius: 45px; color: #fff; font-weight: bold; cursor: pointer; margin-top: 6px; }
+    .top-btns { position: fixed; top: 12px; right: 14px; display: flex; gap: 8px; z-index: 6; }
+    .mini-btn { font-size: 12px; color: #aaa; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); padding: 6px 12px; border-radius: 12px; cursor: pointer; }
     video, canvas#snapshot { display: none; }
   </style>
 </head>
 <body>
-
   <div class="top-btns">
     <button class="mini-btn" id="memBtn">Память</button>
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
   </div>
-
   <div id="startOverlay">
-    <input type="password" class="key-field" id="groqInput" placeholder="1. Ключ Groq для ума (gsk_...)" />
-    <input type="password" class="key-field" id="orInput" placeholder="2. Ключ OpenRouter для зрения (sk-or-v1-...)" />
-    <input type="password" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs для голоса (sk_...)" />
+    <input type="password" class="key-field" id="groqInput" placeholder="1. Ключ Groq (gsk_...)" />
+    <input type="password" class="key-field" id="orInput" placeholder="2. Ключ OpenRouter (sk-or-v1-...)" />
+    <input type="password" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs (sk_...)" />
     <button id="wakeBtn">Разбудить Светлану</button>
   </div>
-
   <canvas id="faceCanvas"></canvas>
   <div id="subtitles">Спит...</div>
-
   <video id="camera" autoplay playsinline></video>
   <canvas id="snapshot"></canvas>
 
   <script>
+    window.onerror = function(msg) { document.getElementById('subtitles').innerText = "Сбой: " + msg; };
+
     const faceCanvas = document.getElementById('faceCanvas');
     const ctx = faceCanvas.getContext('2d');
     const subtitles = document.getElementById('subtitles');
@@ -123,11 +43,10 @@
     const groqInput = document.getElementById('groqInput');
     const orInput = document.getElementById('orInput');
     const elInput = document.getElementById('elInput');
-    const resetKeyBtn = document.getElementById('resetKeyBtn');
-    const memBtn = document.getElementById('memBtn');
     const overlay = document.getElementById('startOverlay');
     const video = document.getElementById('camera');
     const canvas = document.getElementById('snapshot');
+
     let groqKey = localStorage.getItem('sveta_groq_key') || '';
     let orKey = localStorage.getItem('sveta_api_key') || '';
     let elKey = localStorage.getItem('sveta_el_key') || '';
@@ -136,398 +55,213 @@
     if (orKey) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
 
-    resetKeyBtn.addEventListener('click', (e) => {
+    document.getElementById('resetKeyBtn').onclick = (e) => {
       e.stopPropagation();
       localStorage.removeItem('sveta_groq_key');
       localStorage.removeItem('sveta_api_key');
       localStorage.removeItem('sveta_el_key');
       location.reload();
-    });
+    };
 
-    memBtn.addEventListener('click', (e) => {
+    document.getElementById('memBtn').onclick = (e) => {
       e.stopPropagation();
-      const currentMem = localStorage.getItem('sveta_long_memory') || 'Пока ничего не запомнила.';
-      const edited = prompt("Долговременная память Светланы (можешь отредактировать или очистить):", currentMem);
-      if (edited !== null) {
-        localStorage.setItem('sveta_long_memory', edited.trim());
-      }
-    });
+      const m = localStorage.getItem('sveta_long_memory') || 'Пусто';
+      const ed = prompt("Память Светланы:", m);
+      if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim());
+    };
 
-    let state = 'sleep';
-    let isBusy = false;
-    let activeDialog = false;
-    let dialogTimer = null;
-    let isStarted = false;
-    let chatHistory = [];
+    let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
+    let blink = 0, nextBlink = Date.now() + 3000, lx = 0, ly = 0, tlx = 0, tly = 0, phase = 0;
 
-    let blinkAmount = 0;
-    let nextBlink = Date.now() + 3000;
-    let lookX = 0, lookY = 0, targetLookX = 0, targetLookY = 0;
-    let wavePhase = 0;
+    function resize() { faceCanvas.width = window.innerWidth; faceCanvas.height = window.innerHeight; }
+    window.onresize = resize; resize();
 
-    function resizeCanvas() {
-      faceCanvas.width = window.innerWidth;
-      faceCanvas.height = window.innerHeight;
-    }
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
-
-    function drawFace() {
-      const w = faceCanvas.width;
-      const h = faceCanvas.height;
+    function draw() {
+      const w = faceCanvas.width, h = faceCanvas.height;
       ctx.clearRect(0, 0, w, h);
+      if (Math.random() < 0.015 && state !== 'sleep') { tlx = (Math.random() - 0.5) * 26; tly = (Math.random() - 0.5) * 16; }
+      if (state === 'thinking') { tlx = 22; tly = -18; }
+      if (state === 'sleep') { tlx = 0; tly = 0; }
+      lx += (tlx - lx) * 0.08; ly += (tly - ly) * 0.08;
+      if (Date.now() > nextBlink && state !== 'sleep') { blink = 1; nextBlink = Date.now() + 3000 + Math.random() * 3000; }
+      blink *= 0.82;
 
-      if (Math.random() < 0.015 && state !== 'sleep') {
-        targetLookX = (Math.random() - 0.5) * 26;
-        targetLookY = (Math.random() - 0.5) * 16;
-      }
-      if (state === 'thinking') { targetLookX = 22; targetLookY = -18; }
-      if (state === 'sleep') { targetLookX = 0; targetLookY = 0; }
-      lookX += (targetLookX - lookX) * 0.08;
-      lookY += (targetLookY - lookY) * 0.08;
+      let col = state === 'listening' ? '#ff4081' : state === 'thinking' ? '#ffd166' : state === 'sleep' ? '#8c5368' : '#ff758c';
+      const cx = w / 2, cy = h * 0.42, gap = Math.min(w * 0.22, 160), ew = Math.min(w * 0.13, 95);
+      let eh = state === 'sleep' ? 8 : state === 'thinking' ? Math.min(h * 0.19, 120) * 0.45 : Math.max(8, Math.min(h * 0.19, 120) * (1 - blink));
 
-      if (Date.now() > nextBlink && state !== 'sleep') {
-        blinkAmount = 1;
-        nextBlink = Date.now() + 2800 + Math.random() * 3500;
-      }
-      blinkAmount *= 0.82;
-
-      let mainColor = '#ff758c';
-      if (state === 'listening') mainColor = '#ff4081';
-      if (state === 'thinking') mainColor = '#ffd166';
-      if (state === 'sleep') mainColor = '#8c5368';
-
-      const cx = w / 2;
-      const cy = h * 0.42;
-      const eyeGap = Math.min(w * 0.22, 160);
-      const eyeW = Math.min(w * 0.13, 95);
-      let eyeH = Math.min(h * 0.19, 120);
-
-      if (state === 'sleep') eyeH = 8;
-      else if (state === 'thinking') eyeH *= 0.45;
-      else eyeH = Math.max(8, eyeH * (1 - blinkAmount));
-
-      ctx.save();
-      ctx.shadowBlur = state === 'sleep' ? 10 : 35;
-      ctx.shadowColor = mainColor;
-      ctx.fillStyle = mainColor;
-
-      [-1, 1].forEach(side => {
-        const ex = cx + side * eyeGap + lookX;
-        const ey = cy + lookY;
+      ctx.save(); ctx.shadowBlur = state === 'sleep' ? 10 : 35; ctx.shadowColor = col; ctx.fillStyle = col;
+      [-1, 1].forEach(s => {
+        const ex = cx + s * gap + lx, ey = cy + ly;
         ctx.beginPath();
-        if (ctx.roundRect) {
-          ctx.roundRect(ex - eyeW / 2, ey - eyeH / 2, eyeW, eyeH, eyeW / 2);
-        } else {
-          ctx.ellipse(ex, ey, eyeW / 2, eyeH / 2, 0, 0, Math.PI * 2);
-        }
+        ctx.ellipse(ex, ey, ew / 2, eh / 2, 0, 0, Math.PI * 2);
         ctx.fill();
-
-        if (state !== 'sleep' && eyeH > 25) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.beginPath();
-          ctx.arc(ex - eyeW * 0.18, ey - eyeH * 0.2, eyeW * 0.14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = mainColor;
+        if (state !== 'sleep' && eh > 25) {
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.beginPath(); ctx.arc(ex - ew * 0.18, ey - eh * 0.2, ew * 0.14, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = col;
         }
       });
 
-      const mouthY = cy + Math.min(h * 0.24, 155);
-      wavePhase += 0.22;
-      ctx.strokeStyle = mainColor;
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-
-      const mouthW = Math.min(w * 0.24, 180);
-      for (let x = -mouthW / 2; x <= mouthW / 2; x += 6) {
-        const norm = 1 - Math.pow(x / (mouthW / 2), 2);
-        let yOffset = 0;
-        if (state === 'speaking') {
-          yOffset = Math.sin(x * 0.08 + wavePhase) * 22 * norm;
-        } else if (state === 'listening') {
-          yOffset = 10 * norm;
-        } else if (state === 'thinking') {
-          yOffset = Math.sin(x * 0.05 + wavePhase * 0.5) * 5 * norm;
-        }
-        if (x === -mouthW / 2) ctx.moveTo(cx + x, mouthY + yOffset);
-        else ctx.lineTo(cx + x, mouthY + yOffset);
+      const my = cy + Math.min(h * 0.24, 155), mw = Math.min(w * 0.24, 180);
+      phase += 0.22; ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let x = -mw / 2; x <= mw / 2; x += 6) {
+        const norm = 1 - Math.pow(x / (mw / 2), 2);
+        let yo = state === 'speaking' ? Math.sin(x * 0.08 + phase) * 22 * norm : state === 'listening' ? 10 * norm : state === 'thinking' ? Math.sin(x * 0.05 + phase * 0.5) * 5 * norm : 0;
+        if (x === -mw / 2) ctx.moveTo(cx + x, my + yo); else ctx.lineTo(cx + x, my + yo);
       }
-      ctx.stroke();
-      ctx.restore();
-
-      requestAnimationFrame(drawFace);
+      ctx.stroke(); ctx.restore();
+      requestAnimationFrame(draw);
     }
-    drawFace();
-
+    draw();
+    // КОНЕЦ ЧАСТИ 1
     async function initCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-        video.srcObject = stream;
-      } catch (e) {}
+      try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); } catch (e) {}
     }
 
     function captureFrame() {
       if (!video.videoWidth) return null;
-      canvas.width = 360;
-      canvas.height = (video.videoHeight / video.videoWidth) * 360;
-      const ctxSnap = canvas.getContext('2d');
-      ctxSnap.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.width = 360; canvas.height = (video.videoHeight / video.videoWidth) * 360;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg', 0.55);
     }
 
-    function resetDialogTimer() {
-      activeDialog = true;
-      state = 'listening';
-      clearTimeout(dialogTimer);
-      dialogTimer = setTimeout(() => {
-        activeDialog = false;
-        if (!isBusy) {
-          state = 'sleep';
-          subtitles.innerText = "Скажи «Светлана», чтобы позвать меня";
-        }
-      }, 25000);
+    function resetTimer() {
+      activeDialog = true; state = 'listening'; clearTimeout(dialogTimer);
+      dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000);
     }
 
-    function finishSpeaking() {
-      isBusy = false;
-      resetDialogTimer();
-      startListening();
-    }
+    function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
 
-    let currentAudio = null;
-
+    let curAudio = null;
     async function speak(text) {
-      isBusy = true;
-      try { recognition.stop(); } catch (e) {}
-      if (currentAudio) {
-        currentAudio.pause();
-        currentAudio = null;
-      }
-      window.speechSynthesis.cancel();
-      state = 'speaking';
-      subtitles.innerText = text;
+      isBusy = true; try { rec.stop(); } catch (e) {}
+      if (curAudio) { curAudio.pause(); curAudio = null; }
+      window.speechSynthesis.cancel(); state = 'speaking'; subtitles.innerText = text;
 
       if (elKey) {
         try {
           const elHost = ["api", "elevenlabs", "io"].join(".");
-          const voiceId = "XrExE9yKIg1WjnnlVkGX";
-          const res = await fetch(`https://${elHost}/v1/text-to-speech/${voiceId}`, {
+          const res = await fetch("https://" + elHost + "/v1/text-to-speech/XrExE9yKIg1WjnnlVkGX", {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'xi-api-key': elKey
-            },
-            body: JSON.stringify({
-              text: text,
-              model_id: "eleven_flash_v2_5",
-              voice_settings: { stability: 0.45, similarity_boost: 0.78 }
-            })
+            headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
+            body: JSON.stringify({ text: text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.45, similarity_boost: 0.78 } })
           });
-
           if (res.ok) {
-            const blob = await res.blob();
-            const url = URL.createObjectURL(blob);
-            const audio = new Audio(url);
-            currentAudio = audio;
-            audio.onended = () => { URL.revokeObjectURL(url); finishSpeaking(); };
-            audio.onerror = () => { URL.revokeObjectURL(url); speakFallback(text); };
-            await audio.play();
-            return;
+            const url = URL.createObjectURL(await res.blob());
+            const a = new Audio(url); curAudio = a;
+            a.onended = () => { URL.revokeObjectURL(url); finishSpeak(); };
+            a.onerror = () => { URL.revokeObjectURL(url); fallbackSpeak(text); };
+            await a.play(); return;
           }
         } catch (e) {}
       }
-      speakFallback(text);
+      fallbackSpeak(text);
     }
 
-    function speakFallback(text) {
+    function fallbackSpeak(text) {
       const seHost = ["api", "streamelements", "com"].join(".");
-      const ttsUrl = "https://" + seHost + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text);
-      const audio = new Audio(ttsUrl);
-      currentAudio = audio;
-      audio.onended = finishSpeaking;
-      audio.onerror = () => {
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'ru-RU';
-        u.onend = finishSpeaking;
-        u.onerror = finishSpeaking;
-        window.speechSynthesis.speak(u);
-      };
-      audio.play().catch(finishSpeaking);
-    }
-    function needsVision(text) {
-      return /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(text);
+      const a = new Audio("https://" + seHost + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
+      curAudio = a; a.onended = finishSpeak;
+      a.onerror = () => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); };
+      a.play().catch(finishSpeak);
     }
 
     async function askSvetlana(userText) {
-      isBusy = true;
-      state = 'thinking';
-      subtitles.innerText = "Думаю...";
-
-      const longMemory = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const systemPrompt = `Ты — Светлана, умная, живая, остроумная девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, как живой человек, с легкой иронией и теплотой. Пиши грамотно, без смайликов и списков, 1–3 предложения.
-Твоя долговременная память о хозяине и мире: [${longMemory}].
-Если собеседник просит что-то запомнить или сообщает важный факт о себе/доме, в самом конце ответа добавь скрытый тег [MEM: краткий факт], чтобы записать это в память навсегда.`;
+      isBusy = true; state = 'thinking'; subtitles.innerText = "Думаю...";
+      const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
 
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 14) chatHistory = chatHistory.slice(-14);
 
-      let reply = "";
-      let lastErr = "";
+      let reply = "", errTxt = "";
+      const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
 
-      if (needsVision(userText) && orKey) {
+      if (isVis && orKey) {
         try {
-          const imageDataUrl = captureFrame();
-          const orHost = ["openrouter", "ai"].join(".");
-          const userContent = [{ type: "text", text: userText }];
-          if (imageDataUrl) {
-            userContent.push({ type: "image_url", image_url: { url: imageDataUrl } });
-          }
-
-          const res = await fetch("https://" + orHost + "/api/v1/chat/completions", {
+          const img = captureFrame();
+          const content = [{ type: "text", text: userText }];
+          if (img) content.push({ type: "image_url", image_url: { url: img } });
+          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer ' + orKey,
-              'HTTP-Referer': window.location.href,
-              'X-Title': 'Svetlana Robot'
-            },
-            body: JSON.stringify({
-              models: ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free", "openrouter/free"],
-              messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userContent }]
-            })
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
+            body: JSON.stringify({ models: ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free", "openrouter/free"], messages: [{ role: "system", content: sys }, { role: "user", content: content }] })
           });
-          const data = await res.json();
-          if (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) {
-            reply = data.choices[0].message.content.trim();
-          } else if (data.error) {
-            lastErr = "OR: " + (data.error.message || "ошибка");
-          }
-        } catch (e) {
-          lastErr = "OR сеть: " + e.message;
-        }
+          const d = await res.json();
+          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
+          else if (d.error) errTxt = d.error.message;
+        } catch (e) { errTxt = e.message; }
       }
 
       if (!reply && groqKey) {
         try {
           const gHost = ["api", "groq", "com"].join(".");
-          let activeModel = "llama-3.1-8b-instant";
+          let mod = "llama-3.1-8b-instant";
           try {
-            const mRes = await fetch("https://" + gHost + "/openai/v1/models", {
-              headers: { 'Authorization': 'Bearer ' + groqKey }
-            });
+            const mRes = await fetch("https://" + gHost + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
             const mData = await mRes.json();
-            if (mData.data && mData.data.length > 0) {
+            if (mData.data) {
               const ids = mData.data.map(m => m.id);
-              const preferred = [
-                "meta-llama/llama-4-maverick-17b-128e-instruct",
-                "meta-llama/llama-4-scout-17b-16e-instruct",
-                "llama-3.1-8b-instant"
-              ];
-              const found = preferred.find(p => ids.includes(p)) || ids.find(id => /(llama|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|qwen)/i.test(id));
-              if (found) activeModel = found;
+              const f = ["meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"].find(p => ids.includes(p)) || ids.find(id => /(llama|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|qwen)/i.test(id));
+              if (f) mod = f;
             }
           } catch (e) {}
 
           const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer ' + groqKey
-            },
-            body: JSON.stringify({
-              model: activeModel,
-              temperature: 0.75,
-              messages: [{ role: "system", content: systemPrompt }, ...chatHistory]
-            })
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey },
+            body: JSON.stringify({ model: mod, temperature: 0.75, messages: [{ role: "system", content: sys }, ...chatHistory] })
           });
-          const data = await res.json();
-          if (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) {
-            reply = data.choices[0].message.content.trim();
-          } else if (data.error) {
-            lastErr = "Groq: " + (data.error.message || "ошибка");
-          }
-        } catch (e) {
-          lastErr = "Groq сеть: " + e.message;
-        }
+          const d = await res.json();
+          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
+          else if (d.error) errTxt = d.error.message;
+        } catch (e) { errTxt = e.message; }
       }
 
-      if (!reply) {
-        isBusy = false;
-        state = 'sleep';
-        subtitles.innerText = "Сбой ИИ (" + (lastErr || "пустой ответ") + ")";
-        startListening();
-        return;
-      }
+      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "пустой ответ"); startListen(); return; }
 
-      const memMatch = reply.match(/\[MEM:\s*(.*?)\]/i);
-      if (memMatch) {
-        const newFact = memMatch[1].trim();
-        const oldMem = localStorage.getItem('sveta_long_memory') || '';
-        const updatedMem = oldMem ? (oldMem + "; " + newFact) : newFact;
-        localStorage.setItem('sveta_long_memory', updatedMem);
+      const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
+      if (mm) {
+        const old = localStorage.getItem('sveta_long_memory') || '';
+        localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim());
         reply = reply.replace(/\[MEM:.*?\]/gi, '').trim();
       }
-
       chatHistory.push({ role: "assistant", content: reply });
       speak(reply);
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'ru-RU';
-    recognition.continuous = false;
-    recognition.interimResults = false;
-
-    function startListening() {
-      if (!isStarted || isBusy) return;
-      try { recognition.start(); } catch (e) {}
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = SR ? new SR() : null;
+    if (rec) {
+      rec.lang = 'ru-RU'; rec.continuous = false; rec.interimResults = false;
+      rec.onresult = (e) => {
+        const t = e.results[0][0].transcript.trim();
+        if (activeDialog || /(светлана|света|светик)/i.test(t)) askSvetlana(t);
+        else subtitles.innerText = "Фоном: «" + t + "» (жду имя Светлана)";
+      };
+      rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 1200); };
     }
+    function startListen() { if (rec && isStarted && !isBusy) try { rec.start(); } catch (e) {} }
 
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript.trim();
-      const lower = transcript.toLowerCase();
-      if (activeDialog || lower.includes('светлана') || lower.includes('света') || lower.includes('светик')) {
-        askSvetlana(transcript);
-      } else {
-        subtitles.innerText = `Услышала фоном: «${transcript}» (жду имя Светлана)`;
-      }
-    };
-
-    recognition.onend = () => {
-      if (isStarted && !isBusy) setTimeout(startListening, 1200);
-    };
-
-    document.body.addEventListener('click', (e) => {
+    document.body.onclick = (e) => {
       if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return;
-      resetDialogTimer();
-      subtitles.innerText = "Слушаю тебя...";
-      startListening();
-    });
+      resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen();
+    };
 
-    wakeBtn.addEventListener('click', async (e) => {
+    wakeBtn.onclick = async (e) => {
       e.stopPropagation();
       if (!groqKey) {
-        const val = groqInput.value.trim();
-        if (!val) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
-        groqKey = val;
-        localStorage.setItem('sveta_groq_key', groqKey);
+        if (!groqInput.value.trim()) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
+        groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey);
       }
-      if (!orKey && orInput.value.trim()) {
-        orKey = orInput.value.trim();
-        localStorage.setItem('sveta_api_key', orKey);
-      }
-      if (!elKey && elInput.value.trim()) {
-        elKey = elInput.value.trim();
-        localStorage.setItem('sveta_el_key', elKey);
-      }
-
-      isStarted = true;
-      overlay.style.display = 'none';
+      if (!orKey && orInput.value.trim()) { orKey = orInput.value.trim(); localStorage.setItem('sveta_api_key', orKey); }
+      if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
+      isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       await initCamera();
       speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
-    });
+    };
   </script>
 </body>
 </html>
