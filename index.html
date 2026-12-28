@@ -77,12 +77,12 @@
       ctx.stroke(); ctx.restore(); requestAnimationFrame(draw);
     }
     draw();
-            async function initCamera() {
+                async function initCamera() {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         video.srcObject = stream;
         await video.play();
-      } catch (e) { subtitles.innerText = "Камера заблокирована: " + e.message; }
+      } catch (e) { subtitles.innerText = "Нет доступа к камере: " + e.message; }
     }
     function captureFrame() {
       if (!video.videoWidth) return null;
@@ -108,7 +108,12 @@
       }
       fallbackSpeak(text);
     }
-    function fallbackSpeak(text) { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
+    function fallbackSpeak(text) {
+      const a = new Audio("https://" + ["api", "streamelements", "com"].join(".") + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
+      curAudio = a; a.onended = finishSpeak;
+      a.onerror = () => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.15; u.rate = 1.05; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); };
+      a.play().catch(finishSpeak);
+    }
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
@@ -168,10 +173,8 @@
       if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera(); speak("Ну привет! Теперь у меня зрение через Gemini. О чём поболтаем?");
+      await initCamera(); speak("Ну привет! Теперь голос и камера на месте. О чём поболтаем?");
     };
   </script>
 </body>
 </html>
-
-
