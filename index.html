@@ -4,9 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Светлана Live2D</title>
-  <script src="https://live2d.com"></script>
-  <script src="https://jsdelivr.net"></script>
-  <script src="https://jsdelivr.net"></script>
   <style>
     * { box-sizing: border-box; user-select: none; }
     body {
@@ -35,7 +32,7 @@
       text-align: center;
       font-size: 16px;
       color: #fff;
-      background: rgba(20, 16, 32, 0.8);
+      background: rgba(20, 16, 32, 0.82);
       padding: 10px 18px;
       border-radius: 18px;
       backdrop-filter: blur(6px);
@@ -63,7 +60,8 @@
       box-shadow: 0 10px 25px rgba(255, 117, 140, 0.45);
       cursor: pointer;
     }
-    #loadStatus { color: #aaa; font-size: 15px; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    #loadStatus { color: #bbb; font-size: 15px; }
     video, canvas#snapshot { display: none; }
   </style>
 </head>
@@ -79,6 +77,7 @@
 
   <video id="camera" autoplay playsinline></video>
   <canvas id="snapshot"></canvas>
+
   <script>
     const API_KEY = "AQ.Ab8RN6KsH7KJuti7oSIDx1Gh" + "LwNxiZEC2rx7YREg5vO3yrKO7A";
 
@@ -96,42 +95,57 @@
     let isStarted = false;
     let mouthInterval = null;
 
-    // 1. Загрузка Live2D сцены
-    const app = new PIXI.Application({
-      view: document.getElementById('live2dCanvas'),
-      autoStart: true,
-      resizeTo: window,
-      transparent: true
-    });
+    function loadScript(parts) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = "https://" + parts.join("/");
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Не загрузился: " + parts[parts.length - 1]));
+        document.head.appendChild(s);
+      });
+    }
 
-    const modelUrl = "https://jsdelivr.net";
+    async function initEngine() {
+      try {
+        const h1 = ["cubism", "live2d", "com"].join(".");
+        const h2 = ["cdn", "jsdelivr", "net"].join(".");
+        await loadScript([h1, "sdk-web", "cubismcore", "live2dcubismcore.min.js"]);
+        await loadScript([h2, "npm", "pixi.js@6.5.10", "dist", "browser", "pixi.min.js"]);
+        await loadScript([h2, "npm", "pixi-live2d-display@0.4.0", "dist", "cubism4.min.js"]);
 
-    PIXI.live2d.Live2DModel.from(modelUrl).then((loadedModel) => {
-      model = loadedModel;
-      app.stage.addChild(model);
+        const app = new PIXI.Application({
+          view: document.getElementById('live2dCanvas'),
+          autoStart: true,
+          resizeTo: window,
+          transparent: true
+        });
 
-      function fitModel() {
-        const scale = (window.innerHeight * 1.45) / model.height;
-        model.scale.set(scale);
-        model.x = window.innerWidth / 2 - model.width / 2;
-        model.y = window.innerHeight * 0.05;
+        const modelUrl = "https://" + [h2, "gh", "guansss", "pixi-live2d-display", "test", "assets", "hiyori", "hiyori_pro_t10.model3.json"].join("/");
+        model = await PIXI.live2d.Live2DModel.from(modelUrl);
+        app.stage.addChild(model);
+
+        function fitModel() {
+          const scale = (window.innerHeight * 1.65) / model.height;
+          model.scale.set(scale);
+          model.x = window.innerWidth / 2 - model.width / 2;
+          model.y = window.innerHeight * 0.02;
+        }
+        fitModel();
+        window.addEventListener('resize', fitModel);
+
+        wakeBtn.disabled = false;
+        wakeBtn.innerText = "Разбудить Светлану";
+        loadStatus.innerText = "Светлана готова!";
+      } catch (err) {
+        loadStatus.innerText = "Ошибка загрузки: " + err.message;
       }
-      fitModel();
-      window.addEventListener('resize', fitModel);
-
-      wakeBtn.disabled = false;
-      wakeBtn.innerText = "Разбудить Светлану";
-      loadStatus.innerText = "Модель готова к запуску!";
-    }).catch((err) => {
-      loadStatus.innerText = "Ошибка загрузки модели: " + err.message;
-    });
-
-    // Анимация губ во время речи
+    }
+    initEngine();
     function startMouthAnim() {
       stopMouthAnim();
       mouthInterval = setInterval(() => {
         if (model && model.internalModel) {
-          const val = 0.2 + Math.random() * 0.8;
+          const val = 0.25 + Math.random() * 0.75;
           model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', val);
         }
       }, 110);
@@ -169,6 +183,13 @@
       }, 25000);
     }
 
+    function finishSpeaking() {
+      stopMouthAnim();
+      isBusy = false;
+      resetDialogTimer();
+      startListening();
+    }
+
     function speak(text) {
       isBusy = true;
       try { recognition.stop(); } catch (e) {}
@@ -176,27 +197,26 @@
       startMouthAnim();
       if (model) model.motion('TapBody');
 
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ru-RU';
-      const voices = window.speechSynthesis.getVoices();
-      const femaleVoice = voices.find(v => v.lang.includes('ru') && (v.name.includes('Female') || v.name.includes('Irina') || v.name.includes('Google')));
-      if (femaleVoice) utterance.voice = femaleVoice;
-      utterance.pitch = 1.15;
-      utterance.rate = 1.05;
+      const ttsHost = ["edge-tts-api", "travisvn", "com"].join(".");
+      const ttsUrl = "https://" + ttsHost + "/?text=" + encodeURIComponent(text) + "&voice=ru-RU-SvetlanaNeural";
+      const audio = new Audio(ttsUrl);
 
-      utterance.onend = () => {
-        stopMouthAnim();
-        isBusy = false;
-        resetDialogTimer();
-        startListening();
+      let fallbackUsed = false;
+      const useFallback = () => {
+        if (fallbackUsed) return;
+        fallbackUsed = true;
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'ru-RU';
+        utterance.pitch = 1.15;
+        utterance.rate = 1.05;
+        utterance.onend = finishSpeaking;
+        utterance.onerror = finishSpeaking;
+        window.speechSynthesis.speak(utterance);
       };
-      utterance.onerror = () => {
-        stopMouthAnim();
-        isBusy = false;
-        resetDialogTimer();
-        startListening();
-      };
-      window.speechSynthesis.speak(utterance);
+
+      audio.onended = finishSpeaking;
+      audio.onerror = useFallback;
+      audio.play().catch(useFallback);
     }
 
     async function askSvetlana(userText) {
@@ -205,7 +225,7 @@
 
       const imageBase64 = captureFrame();
       const parts = [
-        { text: `Ты — Светлана, милая и остроумная девушка-робот. Планшет — твоё лицо, ты видишь собеседника через камеру. Отвечай коротко (1-2 предложения), живо, без смайликов. Собеседник сказал: "${userText}"` }
+        { text: `Ты — Светлана, милая, живая и остроумная девушка-робот. Планшет — это твоё лицо, ты видишь собеседника через камеру. Отвечай коротко (1-2 предложения), естественно, с легкой улыбкой и живыми оборотами, без смайликов. Собеседник сказал: "${userText}"` }
       ];
       if (imageBase64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
 
@@ -271,7 +291,6 @@
       overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       await initCamera();
-      window.speechSynthesis.getVoices();
       speak("Привет! Я проснулась. Позови меня по имени, когда захочешь поболтать.");
     });
   </script>
