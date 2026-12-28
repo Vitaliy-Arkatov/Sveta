@@ -36,7 +36,8 @@
     const subtitles = document.getElementById('subtitles'), wakeBtn = document.getElementById('wakeBtn');
     const orInput = document.getElementById('orInput'), elInput = document.getElementById('elInput');
     const overlay = document.getElementById('startOverlay'), video = document.getElementById('camera'), canvas = document.getElementById('snapshot');
-    let orKey = localStorage.getItem('sveta_api_key') || '', elKey = localStorage.getItem('sveta_el_key') || '';
+    let orKey = (localStorage.getItem('sveta_api_key') || '').replace(/[^\x21-\x7E]/g, '');
+    let elKey = (localStorage.getItem('sveta_el_key') || '').replace(/[^\x21-\x7E]/g, '');
     if (orKey) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
     document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_api_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
@@ -128,8 +129,8 @@
         if (withImg) { const img = captureFrame(); if (img) lastContent.push({ type: "image_url", image_url: { url: img } }); }
         msgs.push({ role: "user", content: lastContent });
         const res = await fetch(apiUrl, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
-          body: JSON.stringify({ models: withImg ? ["google/gemma-3-27b-it:free", "meta-llama/llama-3.2-11b-vision-instruct:free", "openrouter/free"] : ["openrouter/free", "google/gemma-3-27b-it:free"], messages: msgs })
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey },
+          body: JSON.stringify({ model: "google/gemma-3-27b-it:free", messages: msgs })
         });
         return await res.json();
       }
@@ -164,8 +165,8 @@
     document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
     wakeBtn.onclick = async (e) => {
       e.stopPropagation();
-      if (!orKey && orInput.value.trim()) { orKey = orInput.value.trim(); localStorage.setItem('sveta_api_key', orKey); }
-      if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
+      if (!orKey && orInput.value.trim()) { orKey = orInput.value.trim().replace(/[^\x21-\x7E]/g, ''); localStorage.setItem('sveta_api_key', orKey); }
+      if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim().replace(/[^\x21-\x7E]/g, ''); localStorage.setItem('sveta_el_key', elKey); }
       if (!orKey) { alert("Вставь ключ OpenRouter (sk-or-v1-...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
