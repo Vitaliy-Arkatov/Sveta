@@ -373,10 +373,12 @@
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 14) chatHistory = chatHistory.slice(-14);
 
-      try {
-        let reply = "";
+      let reply = "";
+      let lastErr = "";
 
-        if (needsVision(userText) && orKey) {
+      // 1. Если просят посмотреть — пробуем зрение через OpenRouter
+      if (needsVision(userText) && orKey) {
+        try {
           const imageDataUrl = captureFrame();
           const orHost = ["openrouter", "ai"].join(".");
           const userContent = [{ type: "text", text: userText }];
@@ -393,17 +395,24 @@
               'X-Title': 'Svetlana Robot'
             },
             body: JSON.stringify({
-              models: ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free"],
+              models: ["google/gemma-3-27b-it:free", "google/gemma-3-12b-it:free", "openrouter/free"],
               messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userContent }]
             })
           });
           const data = await res.json();
-          if (data.choices && data.choices[0]) {
-            reply = data.choices[0].message.content;
+          if (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) {
+            reply = data.choices[0].message.content.trim();
+          } else if (data.error) {
+            lastErr = "OR: " + (data.error.message || "ошибка");
           }
+        } catch (e) {
+          lastErr = "OR сеть: " + e.message;
         }
+      }
 
-        if (!reply && groqKey) {
+      // 2. Основной быстрый мозг Groq (срабатывает всегда, даже если зрение временно занято)
+      if (!reply && groqKey) {
+        try {
           const gHost = ["api", "groq", "com"].join(".");
           let activeModel = "llama-3.1-8b-instant";
           try {
@@ -437,30 +446,35 @@
             })
           });
           const data = await res.json();
-          if (data.error) throw new Error(data.error.message);
-          reply = data.choices[0].message.content;
+          if (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) {
+            reply = data.choices[0].message.content.trim();
+          } else if (data.error) {
+            lastErr = "Groq: " + (data.error.message || "ошибка");
+          }
+        } catch (e) {
+          lastErr = "Groq сеть: " + e.message;
         }
+      }
 
-        if (!reply) throw new Error("Не удалось получить ответ от ИИ");
-
-        const memMatch = reply.match(/\[MEM:\s*(.*?)\]/i);
-        if (memMatch) {
-          const newFact = memMatch[1].trim();
-          const oldMem = localStorage.getItem('sveta_long_memory') || '';
-          const updatedMem = oldMem ? (oldMem + "; " + newFact) : newFact;
-          localStorage.setItem('sveta_long_memory', updatedMem);
-          reply = reply.replace(/\[MEM:.*?\]/gi, '').trim();
-        }
-
-        chatHistory.push({ role: "assistant", content: reply });
-        speak(reply);
-
-      } catch (err) {
+      if (!reply) {
         isBusy = false;
         state = 'sleep';
-        subtitles.innerText = "Ошибка: " + err.message;
+        subtitles.innerText = "Сбой ИИ (" + (lastErr || "пустой ответ") + ")";
         startListening();
+        return;
       }
+
+      const memMatch = reply.match(/\[MEM:\s*(.*?)\]/i);
+      if (memMatch) {
+        const newFact = memMatch[1].trim();
+        const oldMem = localStorage.getItem('sveta_long_memory') || '';
+        const updatedMem = oldMem ? (oldMem + "; " + newFact) : newFact;
+        localStorage.setItem('sveta_long_memory', updatedMem);
+        reply = reply.replace(/\[MEM:.*?\]/gi, '').trim();
+      }
+
+      chatHistory.push({ role: "assistant", content: reply });
+      speak(reply);
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -509,15 +523,11 @@
       }
       if (!elKey && elInput.value.trim()) {
         elKey = elInput.value.trim();
-        localStorage.setItem('sveta_el_key', elKey);
-      }
-
-      isStarted = true;
-      overlay.style.display = 'none';
-      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera();
-      speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
-    });
-  </script>
-</body>
-</html>
+localStorage.setItem('sveta_el_key', elKey);
+}
+isStarted = true;
+overlay.style.display = 'none';
+if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+await initCamera();
+speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
+});
