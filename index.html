@@ -128,7 +128,6 @@
     const overlay = document.getElementById('startOverlay');
     const video = document.getElementById('camera');
     const canvas = document.getElementById('snapshot');
-
     let groqKey = localStorage.getItem('sveta_groq_key') || '';
     let orKey = localStorage.getItem('sveta_api_key') || '';
     let elKey = localStorage.getItem('sveta_el_key') || '';
@@ -260,6 +259,7 @@
       requestAnimationFrame(drawFace);
     }
     drawFace();
+
     async function initCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
@@ -355,7 +355,6 @@
       };
       audio.play().catch(finishSpeaking);
     }
-
     function needsVision(text) {
       return /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(text);
     }
@@ -525,7 +524,10 @@
 
       isStarted = true;
       overlay.style.display = 'none';
-if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-await initCamera();
-speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
-});
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      await initCamera();
+      speak("Ну привет! Теперь у меня свежая голова и нормальный голос. О чём поболтаем?");
+    });
+  </script>
+</body>
+</html>
