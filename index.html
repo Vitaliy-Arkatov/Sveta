@@ -14,7 +14,8 @@
     button#wakeBtn { padding: 18px 44px; font-size: 20px; background: linear-gradient(135deg, #ff7eb3, #ff758c); border: none; border-radius: 45px; color: #fff; font-weight: bold; cursor: pointer; margin-top: 6px; }
     .top-btns { position: fixed; top: 12px; right: 14px; display: flex; gap: 8px; z-index: 6; }
     .mini-btn { font-size: 12px; color: #aaa; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); padding: 6px 12px; border-radius: 12px; cursor: pointer; }
-    video, canvas#snapshot { display: none; }
+    video#camera { position: fixed; top: 0; left: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+    canvas#snapshot { display: none; }
   </style>
 </head>
 <body>
@@ -23,14 +24,14 @@
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
   </div>
   <div id="startOverlay">
-    <input type="text" class="key-field" id="groqInput" placeholder="1. Ключ Groq (gsk_...)" />
-    <input type="text" class="key-field" id="orInput" placeholder="2. Ключ OpenRouter (sk-or-v1-...)" />
-    <input type="text" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs (sk_...)" />
+    <input type="text" class="key-field" id="groqInput" placeholder="1. Ключ Groq для ума (gsk_...)" />
+    <input type="text" class="key-field" id="orInput" placeholder="2. Ключ Google Gemini для камеры (AIza... или AQ...)" />
+    <input type="text" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs для голоса (sk_...)" />
     <button id="wakeBtn">Разбудить Светлану</button>
   </div>
   <canvas id="faceCanvas"></canvas>
   <div id="subtitles">Спит...</div>
-  <video id="camera" autoplay playsinline></video>
+  <video id="camera" autoplay playsinline muted></video>
   <canvas id="snapshot"></canvas>
   <script>
     const faceCanvas = document.getElementById('faceCanvas'), ctx = faceCanvas.getContext('2d');
@@ -38,12 +39,12 @@
     const groqInput = document.getElementById('groqInput'), orInput = document.getElementById('orInput'), elInput = document.getElementById('elInput');
     const overlay = document.getElementById('startOverlay'), video = document.getElementById('camera'), canvas = document.getElementById('snapshot');
     let groqKey = (localStorage.getItem('sveta_groq_key') || '').trim();
-    let orKey = (localStorage.getItem('sveta_api_key') || '').trim();
+    let gemKey = (localStorage.getItem('sveta_gem_key') || '').trim();
     let elKey = (localStorage.getItem('sveta_el_key') || '').trim();
     if (groqKey) groqInput.style.display = 'none';
-    if (orKey) orInput.style.display = 'none';
+    if (gemKey) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
-    document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_api_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
+    document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
     let blink = 0, nextBlink = Date.now() + 3000, lx = 0, ly = 0, tlx = 0, tly = 0, phase = 0;
@@ -77,65 +78,55 @@
       ctx.stroke(); ctx.restore(); requestAnimationFrame(draw);
     }
     draw();
-                async function initCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        video.srcObject = stream;
-        await video.play();
-      } catch (e) { subtitles.innerText = "Нет доступа к камере: " + e.message; }
-    }
-    function captureFrame() {
-      if (!video.videoWidth) return null;
-      canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480;
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
-    }
+    async function initCamera() { try { const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); video.srcObject = s; await video.play(); } catch (e) { subtitles.innerText = "Камера не дала доступ: " + e.message; } }
+    function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-    let curAudio = null;
+    let curAudio = null, svetaVoiceId = "";
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
-      window.speechSynthesis.cancel(); state = 'speaking'; subtitles.innerText = text;
+      window.speechSynthesis.cancel(); state = 'speaking';
+      let voiceTag = " [Планшет]";
       if (elKey) {
         try {
-          const res = await fetch("https://" + ["api", "elevenlabs", "io"].join(".") + "/v1/text-to-speech/XrExE9yKIg1WjnnlVkGX", {
+          const elHost = ["api", "elevenlabs", "io"].join(".");
+          if (!svetaVoiceId) {
+            const vRes = await fetch("https://" + elHost + "/v1/voices", { headers: { 'xi-api-key': elKey } });
+            if (vRes.ok) { const vData = await vRes.json(); const found = (vData.voices || []).find(v => /(svetlana|светлана)/i.test(v.name)); svetaVoiceId = found ? found.voice_id : "XrExE9yKIg1WjnnlVkGX"; }
+          }
+          const res = await fetch("https://" + elHost + "/v1/text-to-speech/" + (svetaVoiceId || "XrExE9yKIg1WjnnlVkGX"), {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
-            body: JSON.stringify({ text: text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.45, similarity_boost: 0.78 } })
+            body: JSON.stringify({ text: text, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.8 } })
           });
-          if (res.ok) { const url = URL.createObjectURL(await res.blob()); const a = new Audio(url); curAudio = a; a.onended = () => { URL.revokeObjectURL(url); finishSpeak(); }; a.onerror = () => { URL.revokeObjectURL(url); fallbackSpeak(text); }; await a.play(); return; }
-        } catch (e) {}
+          if (res.ok) {
+            const reader = new FileReader();
+            reader.onloadend = () => { subtitles.innerText = text + " [Светлана EL]"; const a = new Audio(reader.result); curAudio = a; a.onended = finishSpeak; a.onerror = () => fallbackSpeak(text, " [Ошибка аудио]"); a.play().catch(() => fallbackSpeak(text, " [Блок автоплея]")); };
+            reader.readAsDataURL(await res.blob()); return;
+          } else { const errJson = await res.json().catch(() => ({})); voiceTag = " [EL: " + (errJson.detail?.status || res.status) + "]"; }
+        } catch (e) { voiceTag = " [EL сеть]"; }
       }
-      fallbackSpeak(text);
+      fallbackSpeak(text, voiceTag);
     }
-    function fallbackSpeak(text) {
-      const a = new Audio("https://" + ["api", "streamelements", "com"].join(".") + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
-      curAudio = a; a.onended = finishSpeak;
-      a.onerror = () => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.15; u.rate = 1.05; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); };
-      a.play().catch(finishSpeak);
-    }
+    function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.15; u.rate = 1.05; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const imgB64 = isVis ? captureFrame() : null;
-      subtitles.innerText = isVis ? (imgB64 ? "Смотрю в камеру..." : "Камера не готова, думаю...") : "Думаю...";
+      subtitles.innerText = isVis ? (imgB64 ? "Смотрю в камеру..." : "Камера пуста (w=" + video.videoWidth + ")...") : "Думаю...";
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
       const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
       let reply = "", errTxt = "";
-      if (imgB64 && orKey) {
+      if (imgB64 && gemKey) {
         try {
-          const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/gemini-2.5-flash:generateContent";
-          const res = await fetch(gApi, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': orKey },
-            body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] })
-          });
+          const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/gemini-3.5-flash-lite:generateContent";
+          const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] }) });
           const d = await res.json();
-          if (d.candidates && d.candidates[0] && d.candidates[0].content) reply = d.candidates[0].content.parts[0].text.trim();
-          else if (d.error) errTxt = "Камера (Gemini): " + d.error.message;
-        } catch (e) { errTxt = "Камера сеть: " + e.message; }
+          if (d.candidates && d.candidates[0] && d.candidates[0].content) reply = d.candidates[0].message ? d.candidates[0].message.content : d.candidates[0].content.parts[0].text.trim();
+          else if (d.error) errTxt = "Gemini: " + d.error.message;
+        } catch (e) { errTxt = "Gemini сеть: " + e.message; }
       }
       if (!reply && groqKey) {
         try {
@@ -168,12 +159,12 @@
     wakeBtn.onclick = async (e) => {
       e.stopPropagation();
       if (!groqKey && groqInput.value.trim()) { groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey); }
-      if (!orKey && orInput.value.trim()) { orKey = orInput.value.trim(); localStorage.setItem('sveta_api_key', orKey); }
+      if (!gemKey && orInput.value.trim()) { gemKey = orInput.value.trim(); localStorage.setItem('sveta_gem_key', gemKey); }
       if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
       if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera(); speak("Ну привет! Теперь голос и камера на месте. О чём поболтаем?");
+      await initCamera(); speak("Ну привет! Теперь я говорю своим настоящим голосом Светланы.");
     };
   </script>
 </body>
