@@ -74,7 +74,8 @@
   <canvas id="snapshot"></canvas>
 
   <script>
-    const OPENROUTER_KEY = "sk-or-v1-9cbc51268c75eec9a44029a86ba981" + "db2b5ee3ecb5dbafc843f47c625f1a56c5";
+    const SVETA_CONFIG = window.SVETA_CONFIG || {};
+    const API_URL = SVETA_CONFIG.apiUrl || "/api/chat";
 
     const faceCanvas = document.getElementById('faceCanvas');
     const ctx = faceCanvas.getContext('2d');
@@ -268,44 +269,29 @@
         });
       }
 
-      const orHost = ["openrouter", "ai"].join(".");
-      const apiUrl = "https://" + orHost + "/api/v1/chat/completions";
-
       try {
-        const res = await fetch(apiUrl, {
+        const res = await fetch(API_URL, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + OPENROUTER_KEY
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            models: [
-  "openrouter/free",
-  "google/gemma-3-27b-it:free",
-  "nvidia/nemotron-nano-12b-v2-vl:free"
-],
-
-            messages: [
-              {
-                role: "system",
-                content: "Ты — Светлана, милая, живая и остроумная девушка-робот. Планшет — это твоё лицо, ты видишь собеседника через фронтальную камеру. Отвечай коротко (1-2 предложения), естественно, на ты, с легким юмором и без смайликов."
-              },
-              {
-                role: "user",
-                content: userContent
-              }
-            ]
+            text: userText,
+            image: imageDataUrl
           })
         });
         const data = await res.json();
-        if (data.error) {
+        if (!res.ok) {
           isBusy = false;
           state = 'sleep';
-          subtitles.innerText = "ОШИБКА ИИ: " + (data.error.message || JSON.stringify(data.error));
+          const details = data.detail || data.error || data.message || JSON.stringify(data);
+          const message = typeof details === 'string' ? details : JSON.stringify(details);
+          subtitles.innerText = "ОШИБКА ИИ (" + res.status + "): " + message;
           startListening();
           return;
         }
-        const reply = data.choices[0].message.content;
+        const reply = data.reply;
+        if (!reply) throw new Error("Сервер ответил без текста");
         speak(reply);
       } catch (err) {
         isBusy = false;
