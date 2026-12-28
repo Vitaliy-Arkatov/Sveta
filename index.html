@@ -77,7 +77,7 @@
       ctx.stroke(); ctx.restore(); requestAnimationFrame(draw);
     }
     draw();
-        async function initCamera() {
+            async function initCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
         video.srcObject = stream;
@@ -88,7 +88,7 @@
       if (!video.videoWidth) return null;
       canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480;
       canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.7);
+      return canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
     }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
@@ -112,23 +112,24 @@
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
-      const img = isVis ? captureFrame() : null;
-      subtitles.innerText = isVis ? (img ? "Смотрю в камеру..." : "Камера не готова, думаю...") : "Думаю...";
+      const imgB64 = isVis ? captureFrame() : null;
+      subtitles.innerText = isVis ? (imgB64 ? "Смотрю в камеру..." : "Камера не готова, думаю...") : "Думаю...";
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
       const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
       let reply = "", errTxt = "";
-      if (img && orKey) {
+      if (imgB64 && orKey) {
         try {
-          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", {
+          const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/gemini-2.5-flash:generateContent";
+          const res = await fetch(gApi, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey, 'HTTP-Referer': window.location.href, 'X-Title': 'Svetlana' },
-            body: JSON.stringify({ models: ["google/gemma-3-27b-it:free", "openrouter/free"], messages: [{ role: "system", content: sys }, { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: img } }] }] })
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': orKey },
+            body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] })
           });
           const d = await res.json();
-          if (d.choices && d.choices[0] && d.choices[0].message) reply = d.choices[0].message.content.trim();
-          else if (d.error) errTxt = "Камера (OR): " + d.error.message;
+          if (d.candidates && d.candidates[0] && d.candidates[0].content) reply = d.candidates[0].content.parts[0].text.trim();
+          else if (d.error) errTxt = "Камера (Gemini): " + d.error.message;
         } catch (e) { errTxt = "Камера сеть: " + e.message; }
       }
       if (!reply && groqKey) {
@@ -167,7 +168,7 @@
       if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera(); speak("Ну привет! Теперь всё настроено как надо. О чём поболтаем?");
+      await initCamera(); speak("Ну привет! Теперь у меня зрение через Gemini. О чём поболтаем?");
     };
   </script>
 </body>
