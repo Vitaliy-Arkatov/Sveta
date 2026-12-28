@@ -78,12 +78,7 @@
     }
     draw();
     async function initCamera() { try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); } catch (e) {} }
-    function captureFrame() {
-      if (!video.videoWidth) return null;
-      canvas.width = 360; canvas.height = (video.videoHeight / video.videoWidth) * 360;
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.55);
-    }
+    function captureFrame() { if (!video.videoWidth) return null; canvas.width = 360; canvas.height = (video.videoHeight / video.videoWidth) * 360; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.55); }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
     let curAudio = null;
@@ -97,23 +92,12 @@
             method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
             body: JSON.stringify({ text: text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.45, similarity_boost: 0.78 } })
           });
-          if (res.ok) {
-            const url = URL.createObjectURL(await res.blob());
-            const a = new Audio(url); curAudio = a;
-            a.onended = () => { URL.revokeObjectURL(url); finishSpeak(); };
-            a.onerror = () => { URL.revokeObjectURL(url); fallbackSpeak(text); };
-            await a.play(); return;
-          }
+          if (res.ok) { const url = URL.createObjectURL(await res.blob()); const a = new Audio(url); curAudio = a; a.onended = () => { URL.revokeObjectURL(url); finishSpeak(); }; a.onerror = () => { URL.revokeObjectURL(url); fallbackSpeak(text); }; await a.play(); return; }
         } catch (e) {}
       }
       fallbackSpeak(text);
     }
-    function fallbackSpeak(text) {
-      const a = new Audio("https://" + ["api", "streamelements", "com"].join(".") + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text));
-      curAudio = a; a.onended = finishSpeak;
-      a.onerror = () => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); };
-      a.play().catch(finishSpeak);
-    }
+    function fallbackSpeak(text) { const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking'; subtitles.innerText = "Думаю...";
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
@@ -124,13 +108,9 @@
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       if (isVis && orKey) {
         try {
-          const img = captureFrame();
-          const content = [{ type: "text", text: userText }];
+          const img = captureFrame(); const content = [{ type: "text", text: userText }];
           if (img) content.push({ type: "image_url", image_url: { url: img } });
-          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey },
-            body: JSON.stringify({ model: "google/gemma-3-27b-it:free", messages: [{ role: "system", content: sys }, { role: "user", content: content }] })
-          });
+          const res = await fetch("https://" + ["openrouter", "ai"].join(".") + "/api/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + orKey }, body: JSON.stringify({ model: "google/gemma-3-27b-it:free", messages: [{ role: "system", content: sys }, { role: "user", content: content }] }) });
           const d = await res.json();
           if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
         } catch (e) {}
@@ -138,44 +118,27 @@
       if (!reply && groqKey) {
         try {
           const gHost = ["api", "groq", "com"].join(".");
-          let mod = "meta-llama/llama-4-scout-17b-16e-instruct";
-          try {
-            const mRes = await fetch("https://" + gHost + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
-            const mData = await mRes.json();
-            if (mData.data) {
-              const ids = mData.data.map(m => m.id);
-              const f = ["meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct"].find(p => ids.includes(p)) || ids.find(id => /(llama|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|qwen)/i.test(id));
-              if (f) mod = f;
-            }
-          } catch (e) {}
-          const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey },
-            body: JSON.stringify({ model: mod, temperature: 0.75, messages: [{ role: "system", content: sys }, ...chatHistory] })
-          });
-          const d = await res.json();
-          if (d.choices && d.choices[0]) reply = d.choices[0].message.content.trim();
-          else if (d.error) errTxt = d.error.message;
+          const mRes = await fetch("https://" + gHost + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
+          const mData = await mRes.json();
+          const cands = (mData.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
+          for (const mod of cands) {
+            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+            const d = await res.json();
+            if (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
+            else if (d.error) errTxt = d.error.message;
+          }
         } catch (e) { errTxt = e.message; }
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "повтори еще раз"); startListen(); return; }
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
-      if (mm) {
-        const old = localStorage.getItem('sveta_long_memory') || '';
-        localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim());
-        reply = reply.replace(/\[MEM:.*?\]/gi, '').trim();
-      }
-      chatHistory.push({ role: "assistant", content: reply });
-      speak(reply);
+      if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
+      chatHistory.push({ role: "assistant", content: reply }); speak(reply);
     }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = SR ? new SR() : null;
     if (rec) {
       rec.lang = 'ru-RU'; rec.continuous = false; rec.interimResults = false;
-      rec.onresult = (e) => {
-        const t = e.results[0][0].transcript.trim();
-        if (activeDialog || /(светлана|света|светик)/i.test(t)) askSvetlana(t);
-        else subtitles.innerText = "Фоном: «" + t + "» (жду имя Светлана)";
-      };
+      rec.onresult = (e) => { const t = e.results[0][0].transcript.trim(); if (activeDialog || /(светлана|света|светик)/i.test(t)) askSvetlana(t); else subtitles.innerText = "Фоном: «" + t + "» (жду имя Светлана)"; };
       rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 1200); };
     }
     function startListen() { if (rec && isStarted && !isBusy) try { rec.start(); } catch (e) {} }
@@ -188,8 +151,7 @@
       if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera();
-      speak("Ну привет! Теперь всё вернулось на круги своя. О чём поболтаем?");
+      await initCamera(); speak("Ну привет! Теперь всё настроено как надо. О чём поболтаем?");
     };
   </script>
 </body>
