@@ -419,7 +419,7 @@
                 "qwen/qwen3-32b",
                 "llama-3.1-8b-instant"
               ];
-              const found = preferred.find(p => ids.includes(p)) || ids.find(id => !id.includes("whisper") && !id.includes("guard") && !id.includes("tts"));
+              const found = preferred.find(p => ids.includes(p)) || ids.find(id => /(llama|qwen|gemma)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
               if (found) activeModel = found;
             }
           } catch (e) {}
