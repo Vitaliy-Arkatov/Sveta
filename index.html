@@ -41,29 +41,61 @@
     #startOverlay {
       position: fixed;
       inset: 0;
-      background: rgba(7, 8, 12, 0.95);
+      background: rgba(7, 8, 12, 0.96);
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 18px;
+      padding: 20px;
       z-index: 10;
     }
+    input#keyInput {
+      width: 100%;
+      max-width: 420px;
+      padding: 14px 18px;
+      font-size: 16px;
+      border-radius: 25px;
+      border: 1px solid #ff758c;
+      background: #141622;
+      color: #fff;
+      outline: none;
+      text-align: center;
+      user-select: text;
+    }
     button {
-      padding: 20px 46px;
-      font-size: 22px;
+      padding: 18px 44px;
+      font-size: 20px;
       background: linear-gradient(135deg, #ff7eb3 0%, #ff758c 100%);
       border: none;
       border-radius: 45px;
       color: #fff;
       font-weight: bold;
-      box-shadow: 0 0 35px rgba(255, 117, 140, 0.5);
+      box-shadow: 0 0 35px rgba(255, 117, 140, 0.45);
       cursor: pointer;
+    }
+    #resetKeyBtn {
+      position: fixed;
+      top: 12px;
+      right: 14px;
+      font-size: 12px;
+      color: rgba(255,255,255,0.35);
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.15);
+      padding: 5px 10px;
+      border-radius: 12px;
+      box-shadow: none;
+      z-index: 6;
     }
     video, canvas#snapshot { display: none; }
   </style>
 </head>
 <body>
 
+  <button id="resetKeyBtn" title="Сменить ключ">Ключ</button>
+
   <div id="startOverlay">
+    <input type="password" id="keyInput" placeholder="Вставь ключ OpenRouter (sk-or-v1-...)" />
     <button id="wakeBtn">Разбудить Светлану</button>
   </div>
 
@@ -74,16 +106,27 @@
   <canvas id="snapshot"></canvas>
 
   <script>
-    const SVETA_CONFIG = window.SVETA_CONFIG || {};
-    const API_URL = SVETA_CONFIG.apiUrl || "/api/chat";
-
     const faceCanvas = document.getElementById('faceCanvas');
     const ctx = faceCanvas.getContext('2d');
     const subtitles = document.getElementById('subtitles');
     const wakeBtn = document.getElementById('wakeBtn');
+    const keyInput = document.getElementById('keyInput');
+    const resetKeyBtn = document.getElementById('resetKeyBtn');
     const overlay = document.getElementById('startOverlay');
     const video = document.getElementById('camera');
     const canvas = document.getElementById('snapshot');
+
+    // Загружаем сохранённый ключ из памяти планшета
+    let savedKey = localStorage.getItem('sveta_api_key') || '';
+    if (savedKey) {
+      keyInput.style.display = 'none';
+    }
+
+    resetKeyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      localStorage.removeItem('sveta_api_key');
+      location.reload();
+    });
 
     let state = 'sleep';
     let isBusy = false;
@@ -229,25 +272,28 @@
       isBusy = true;
       try { recognition.stop(); } catch (e) {}
       state = 'speaking';
-      subtitles.innerText = text;
 
-      const ttsHost = ["edge-tts-api", "travisvn", "com"].join(".");
-      const ttsUrl = "https://" + ttsHost + "/?text=" + encodeURIComponent(text) + "&voice=ru-RU-SvetlanaNeural";
+      const seHost = ["api", "streamelements", "com"].join(".");
+      const ttsUrl = "https://" + seHost + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text);
       const audio = new Audio(ttsUrl);
 
       let fallbackUsed = false;
       const useFallback = () => {
         if (fallbackUsed) return;
         fallbackUsed = true;
+        subtitles.innerText = text + " [Голос: Планшет]";
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'ru-RU';
-        utterance.pitch = 1.15;
-        utterance.rate = 1.05;
+        utterance.pitch = 1.18;
+        utterance.rate = 1.02;
         utterance.onend = finishSpeaking;
         utterance.onerror = finishSpeaking;
         window.speechSynthesis.speak(utterance);
       };
 
+      audio.onplaying = () => {
+        subtitles.innerText = text + " [Голос: Нейро]";
+      };
       audio.onended = finishSpeaking;
       audio.onerror = useFallback;
       audio.play().catch(useFallback);
@@ -269,29 +315,43 @@
         });
       }
 
+      const orHost = ["openrouter", "ai"].join(".");
+      const apiUrl = "https://" + orHost + "/api/v1/chat/completions";
+
       try {
-        const res = await fetch(API_URL, {
+        const res = await fetch(apiUrl, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + savedKey
           },
           body: JSON.stringify({
-            text: userText,
-            image: imageDataUrl
+            models: [
+              "openrouter/free",
+              "google/gemma-3-27b-it:free",
+              "nvidia/nemotron-nano-12b-v2-vl:free"
+            ],
+            messages: [
+              {
+                role: "system",
+                content: "Ты — Светлана, дерзкая, обаятельная и живая девушка-робот с характером. Планшет — это твоё лицо, ты видишь собеседника через камеру и можешь подметить что-то во внешности или обстановке. Говори как живой человек: используй короткие фразы, многоточия для пауз, легкий сарказм, междометия (Ой, Ну знаешь, Хм...). Никаких официальных фраз, списков и смайликов. Максимум 2 предложения."
+              },
+              {
+                role: "user",
+                content: userContent
+              }
+            ]
           })
         });
         const data = await res.json();
-        if (!res.ok) {
+        if (data.error) {
           isBusy = false;
           state = 'sleep';
-          const details = data.detail || data.error || data.message || JSON.stringify(data);
-          const message = typeof details === 'string' ? details : JSON.stringify(details);
-          subtitles.innerText = "ОШИБКА ИИ (" + res.status + "): " + message;
+          subtitles.innerText = "ОШИБКА ИИ: " + (data.error.message || JSON.stringify(data.error));
           startListening();
           return;
         }
-        const reply = data.reply;
-        if (!reply) throw new Error("Сервер ответил без текста");
+        const reply = data.choices[0].message.content;
         speak(reply);
       } catch (err) {
         isBusy = false;
@@ -327,7 +387,7 @@
     };
 
     document.body.addEventListener('click', (e) => {
-      if (e.target.id === 'wakeBtn' || isBusy) return;
+      if (e.target.id === 'wakeBtn' || e.target.id === 'keyInput' || isBusy) return;
       resetDialogTimer();
       subtitles.innerText = "Слушаю тебя...";
       startListening();
@@ -335,11 +395,20 @@
 
     wakeBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (!savedKey) {
+        const val = keyInput.value.trim();
+        if (!val) {
+          alert("Сначала вставь свой ключ OpenRouter в поле над кнопкой!");
+          return;
+        }
+        savedKey = val;
+        localStorage.setItem('sveta_api_key', savedKey);
+      }
       isStarted = true;
       overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       await initCamera();
-      speak("Привет! Я проснулась. Позови меня по имени, когда захочешь поболтать.");
+      speak("Ну привет! Наконец-то разбудил... Позови меня по имени, если захочешь поболтать.");
     });
   </script>
 </body>
