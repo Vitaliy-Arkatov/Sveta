@@ -297,7 +297,6 @@
 
     let currentAudio = null;
 
-    // Озвучка через ElevenLabs (женский голос Matilda/Alice с поддержкой русского)
     async function speak(text) {
       isBusy = true;
       try { recognition.stop(); } catch (e) {}
@@ -312,7 +311,7 @@
       if (elKey) {
         try {
           const elHost = ["api", "elevenlabs", "io"].join(".");
-          const voiceId = "XrExE9yKIg1WjnnlVkGX"; // Matilda - теплый живой женский голос
+          const voiceId = "XrExE9yKIg1WjnnlVkGX";
           const res = await fetch(`https://${elHost}/v1/text-to-speech/${voiceId}`, {
             method: 'POST',
             headers: {
@@ -357,7 +356,6 @@
       audio.play().catch(finishSpeaking);
     }
 
-    // Определяем, нужно ли смотреть в камеру
     function needsVision(text) {
       return /(посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(text);
     }
@@ -378,7 +376,6 @@
       try {
         let reply = "";
 
-        // Если запрос требует зрения и есть ключ OpenRouter — смотрим в камеру
         if (needsVision(userText) && orKey) {
           const imageDataUrl = captureFrame();
           const orHost = ["openrouter", "ai"].join(".");
@@ -406,9 +403,27 @@
           }
         }
 
-        // Основной быстрый мозг Groq (Llama 3.3 70B)
         if (!reply && groqKey) {
           const gHost = ["api", "groq", "com"].join(".");
+          let activeModel = "llama-3.1-8b-instant";
+          try {
+            const mRes = await fetch("https://" + gHost + "/openai/v1/models", {
+              headers: { 'Authorization': 'Bearer ' + groqKey }
+            });
+            const mData = await mRes.json();
+            if (mData.data && mData.data.length > 0) {
+              const ids = mData.data.map(m => m.id);
+              const preferred = [
+                "meta-llama/llama-4-maverick-17b-128e-instruct",
+                "meta-llama/llama-4-scout-17b-16e-instruct",
+                "qwen/qwen3-32b",
+                "llama-3.1-8b-instant"
+              ];
+              const found = preferred.find(p => ids.includes(p)) || ids.find(id => !id.includes("whisper") && !id.includes("guard") && !id.includes("tts"));
+              if (found) activeModel = found;
+            }
+          } catch (e) {}
+
           const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", {
             method: 'POST',
             headers: {
@@ -416,7 +431,7 @@
               'Authorization': 'Bearer ' + groqKey
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: activeModel,
               temperature: 0.75,
               messages: [{ role: "system", content: systemPrompt }, ...chatHistory]
             })
@@ -428,7 +443,6 @@
 
         if (!reply) throw new Error("Не удалось получить ответ от ИИ");
 
-        // Извлекаем и сохраняем новые факты в долговременную память
         const memMatch = reply.match(/\[MEM:\s*(.*?)\]/i);
         if (memMatch) {
           const newFact = memMatch[1].trim();
