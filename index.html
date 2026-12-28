@@ -267,19 +267,35 @@
       startListening();
     }
 
+    let currentAudio = null;
+
     function speak(text) {
       isBusy = true;
       try { recognition.stop(); } catch (e) {}
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+      }
+      window.speechSynthesis.cancel();
       state = 'speaking';
 
       const seHost = ["api", "streamelements", "com"].join(".");
       const ttsUrl = "https://" + seHost + "/kappa/v2/speech?voice=Tatyana&text=" + encodeURIComponent(text);
       const audio = new Audio(ttsUrl);
+      currentAudio = audio;
 
-      let fallbackUsed = false;
-      const useFallback = () => {
-        if (fallbackUsed) return;
-        fallbackUsed = true;
+      let settled = false;
+      const fallbackTimer = setTimeout(() => {
+        if (!settled) {
+          audio.pause();
+          useFallback();
+        }
+      }, 3000);
+
+      function useFallback() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
         subtitles.innerText = text + " [Голос: Планшет]";
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'ru-RU';
@@ -288,9 +304,11 @@
         utterance.onend = finishSpeaking;
         utterance.onerror = finishSpeaking;
         window.speechSynthesis.speak(utterance);
-      };
+      }
 
       audio.onplaying = () => {
+        settled = true;
+        clearTimeout(fallbackTimer);
         subtitles.innerText = text + " [Голос: Нейро]";
       };
       audio.onended = finishSpeaking;
@@ -345,7 +363,7 @@
         if (data.error) {
           isBusy = false;
           state = 'sleep';
-          subtitles.innerText = "ОШИБКА ИИ: " + (data.error.message || JSON.stringify(data.error));
+          subtitles.innerText = "Сервер занят, повтори еще раз...";
           startListening();
           return;
         }
@@ -354,7 +372,7 @@
       } catch (err) {
         isBusy = false;
         state = 'sleep';
-        subtitles.innerText = "ОШИБКА СЕТИ: " + err.message;
+        subtitles.innerText = "Сбой сети, повтори еще раз...";
         startListening();
       }
     }
