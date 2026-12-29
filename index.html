@@ -152,16 +152,16 @@
       addLog(`Тег от ИИ: ${cmdStr}`);
       const parts = cmdStr.split('|').map(s => s.trim());
       const [dom, act] = (parts[0] || '').split('.');
-      const ent = parts[1], raw = parts[2] || '';
+      const ent = parts[1], raw = parts.slice(2).join(' | ');
       if (!dom || !act || !ent) return;
       const hdr = { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' };
       const params = {};
-      const rgbM = raw.match(/rgb_color["'\s:]*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/i);
-      const briM = raw.match(/bright?ness(?:_pct)?["'\s:]*(\d+)/i);
-      const effM = raw.match(/effect["'\s:]*["']([^"']+)["']/i);
+      const rgbM = raw.match(/(?:rgb|rgb_color)[^0-9]*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      const briM = raw.match(/(?:bri|bright?ness(?:_pct)?)[^0-9]*(\d+)/i);
+      const effM = raw.match(/(?:eff|effect)\s*[:=]\s*["']?([^"'|}]+)/i);
       if (rgbM) params.rgb_color = [Number(rgbM[1]), Number(rgbM[2]), Number(rgbM[3])];
-      if (briM) { const v = Number(briM[1]); params.brightness = raw.toLowerCase().includes('pct') ? Math.round(Math.min(100, v) * 2.55) : Math.min(255, v); }
-      if (effM) params.effect = effM[1];
+      if (briM) { const v = Number(briM[1]); params.brightness = Math.min(255, Math.round(v * 2.55)); }
+      if (effM) params.effect = effM[1].trim();
       try {
         if (dom === 'light' && act === 'turn_on' && Object.keys(params).length) {
           await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent }) });
@@ -232,7 +232,7 @@
       isBusy = true; state = 'thinking'; haStatusTag = ""; addLog(`Голос: ${userText}`);
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant: [" + cachedHaInfo + "]. Для управления торшерами и лентами WLED используй ТОЛЬКО сущности light.* из списка выше (никогда не выдумывай light.bedroom и не трогай select.*!). В конце ответа пиши тег [HA: light.turn_on | точный_light_id | {\"rgb_color\":[255,0,0],\"brightness_pct\":80}] или [HA: light.turn_off | точный_light_id]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant: [" + cachedHaInfo + "]. Для управления торшерами и лентами WLED используй ТОЛЬКО сущности light.* из списка выше (никогда не выдумывай light.bedroom и не трогай select.*!). В конце ответа пиши тег БЕЗ вложенных скобок: [HA: light.turn_on | точный_light_id | rgb:255,0,0 | bri:80] или [HA: light.turn_on | точный_light_id | eff:Rainbow] или [HA: light.turn_off | точный_light_id]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
