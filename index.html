@@ -90,18 +90,24 @@
         const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
         if (!res.ok) return;
         const list = await res.json();
-        const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player)\./.test(x.entity_id));
-        const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 15);
-        cachedHaInfo = [...act, ...sns].map(x => `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]`).join("; ");
+        const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player|select|number)\./.test(x.entity_id));
+        const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 12);
+        cachedHaInfo = [...act, ...sns].map(x => {
+          const ef = (x.entity_id.startsWith('light.') && x.attributes?.effect_list) ? ` эффекты:(${x.attributes.effect_list.slice(0, 12).join(',')})` : '';
+          return `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]${ef}`;
+        }).join("; ");
       } catch (e) {}
     }
     function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
-      const [srv, ent, val] = cmdStr.split('|').map(s => s.trim());
-      const [dom, act] = (srv || '').split('.');
+      const parts = cmdStr.split('|').map(s => s.trim());
+      const [dom, act] = (parts[0] || '').split('.');
+      const ent = parts[1];
       if (!dom || !act || !ent) return;
       const body = { entity_id: ent };
-      if (val !== undefined && val !== '') body.value = isNaN(val) ? val : Number(val);
+      if (parts[2]) {
+        try { Object.assign(body, JSON.parse(parts[2])); } catch (e) { body.value = isNaN(parts[2]) ? parts[2] : Number(parts[2]); }
+      }
       fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
     }
     let curAudio = null, curUrl = null;
@@ -147,7 +153,7 @@
       isBusy = true; state = 'thinking'; haStatusTag = "";
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant: [" + cachedHaInfo + "]. Чтобы включить/выключить устройство, добавь в конец ответа тег [HA: domain.service | exact_entity_id] (например [HA: light.turn_on | light.wled])." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant (устройства WLED и др.): [" + cachedHaInfo + "]. Для управления в конце ответа пиши [HA: domain.service | exact_entity_id | JSON_параметры]. Примеры для WLED: [HA: light.turn_on | light.wled | {\"rgb_color\":[255,0,0],\"brightness_pct\":80}], [HA: light.turn_on | light.wled | {\"brightness_pct\":30}], [HA: light.turn_on | light.wled | {\"effect\":\"Rainbow\"}], [HA: light.turn_off | light.wled]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
