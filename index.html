@@ -27,9 +27,8 @@
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
   </div>
   <div id="startOverlay">
-    <input type="text" class="key-field" id="groqInput" placeholder="1. Ключ Groq для ума (gsk_...)" />
-    <input type="text" class="key-field" id="orInput" placeholder="2. Ключ Google Gemini для камеры и голоса (AIza...)" />
-    <input type="text" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs (необязательно)" />
+    <input type="text" class="key-field" id="orInput" placeholder="Ключ Google Gemini для ума, камеры и голоса (AIza...)" />
+    <input type="text" class="key-field" id="groqInput" placeholder="Запасной ключ Groq (необязательно)" />
     <button id="wakeBtn">Разбудить Светлану</button>
   </div>
   <canvas id="faceCanvas"></canvas>
@@ -39,16 +38,14 @@
   <script>
     const faceCanvas = document.getElementById('faceCanvas'), ctx = faceCanvas.getContext('2d');
     const subtitles = document.getElementById('subtitles'), wakeBtn = document.getElementById('wakeBtn');
-    const groqInput = document.getElementById('groqInput'), orInput = document.getElementById('orInput'), elInput = document.getElementById('elInput');
+    const groqInput = document.getElementById('groqInput'), orInput = document.getElementById('orInput');
     const overlay = document.getElementById('startOverlay'), video = document.getElementById('camera'), canvas = document.getElementById('snapshot');
-    let groqKey = (localStorage.getItem('sveta_groq_key') || '').trim();
     let gemKey = (localStorage.getItem('sveta_gem_key') || '').trim().split(/[\s,;]+/)[0] || '';
-    let elKey = (localStorage.getItem('sveta_el_key') || '').trim();
+    let groqKey = (localStorage.getItem('sveta_groq_key') || '').trim();
     let haUrl = (localStorage.getItem('sveta_ha_url') || '').trim().replace(/\/+$/, '');
     let haToken = (localStorage.getItem('sveta_ha_token') || '').trim();
-    if (groqKey) groqInput.style.display = 'none';
     if (gemKey) orInput.style.display = 'none';
-    if (elKey) elInput.style.display = 'none';
+    if (groqKey) groqInput.style.display = 'none';
     let voices = [{ id: "Zephyr", name: "Zephyr" }, { id: "Aoede", name: "Aoede" }, { id: "Kore", name: "Kore" }, { id: "Leda", name: "Leda" }];
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
     const voiceBtn = document.getElementById('voiceBtn'), haUrlBtn = document.getElementById('haUrlBtn'), haTokBtn = document.getElementById('haTokBtn');
@@ -58,7 +55,7 @@
     voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; subtitles.innerText = "Выбран голос: " + voices[vIdx].name; };
     haUrlBtn.onclick = (e) => { e.stopPropagation(); const u = prompt("HTTPS адрес Home Assistant:", haUrl); if (u === null) return; haUrl = u.trim().replace(/\/+$/, ''); localStorage.setItem('sveta_ha_url', haUrl); haUrlBtn.innerText = haUrl ? "ХА: Ссылка ✓" : "ХА: Ссылка"; cachedHaInfo = ""; loadHaCache(); subtitles.innerText = haUrl ? "Ссылка ХА сохранена!" : "Ссылка ХА удалена"; };
     haTokBtn.onclick = (e) => { e.stopPropagation(); const t = prompt("Долгосрочный токен Home Assistant (eyJ...):", haToken); if (t === null) return; haToken = t.trim(); localStorage.setItem('sveta_ha_token', haToken); haTokBtn.innerText = haToken ? "ХА: Токен ✓" : "ХА: Токен"; cachedHaInfo = ""; loadHaCache(); subtitles.innerText = haToken ? "Токен ХА сохранён!" : "Токен ХА удалён"; };
-    document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
+    document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
     let blink = 0, nextBlink = Date.now() + 3000, lx = 0, ly = 0, tlx = 0, tly = 0, phase = 0;
@@ -128,7 +125,7 @@
         try {
           const res = await fetch("https://" + gHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-            body: JSON.stringify({ contents: [{ parts: [{ text: "Скажи тепло и естественно по-русски: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+            body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
           });
           const d = await res.json();
           const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
@@ -150,35 +147,23 @@
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
-      if (!isVis && groqKey) {
-        subtitles.innerText = "Думаю...";
-        const gHost = ["api", "groq", "com"].join(".");
-        for (const mod of ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct"]) {
+      if (gemKey) {
+        const imgB64 = isVis ? captureFrame() : null;
+        if (isVis && !imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр! Проверь окошко слева сверху."; startListen(); return; }
+        subtitles.innerText = isVis ? "Смотрю..." : "Думаю...";
+        const contents = chatHistory.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+        if (imgB64) contents[contents.length - 1].parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64 } });
+        for (const gm of ["gemini-2.5-flash-lite", "gemini-2.5-flash"]) {
           try {
-            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 160, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+            const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
+            const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents }) });
             const d = await res.json();
-            if (d.choices?.[0]?.message?.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
+            if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
           } catch (e) { errTxt = e.message; }
         }
       }
-      if (!reply && gemKey) {
-        const imgB64 = isVis ? captureFrame() : null;
-        if (isVis && !imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр (w=" + video.videoWidth + "). Проверь окошко слева сверху!"; startListen(); return; }
-        subtitles.innerText = isVis ? "Смотрю в камеру..." : "Думаю...";
-        const parts = [{ text: sys + "\nСобеседник: " + userText }];
-        if (imgB64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64 } });
-        for (const gm of ["gemini-2.5-flash", "gemini-2.5-flash-lite"]) {
-          try {
-            const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
-            const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts }] }) });
-            const d = await res.json();
-            if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
-            else if (d.error) errTxt = "Gemini: " + d.error.message;
-          } catch (e) { errTxt = "Gemini сеть: " + e.message; }
-        }
-      }
-      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "повтори еще раз"); startListen(); return; }
+      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключ Gemini"); startListen(); return; }
       const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
       if (haMatches.length) { haStatusTag = " [ХА ✓]"; haMatches.forEach(m => callHaService(m[1])); }
       reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
@@ -197,10 +182,9 @@
     document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
     wakeBtn.onclick = async (e) => {
       e.stopPropagation();
-      if (!groqKey && groqInput.value.trim()) { groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey); }
       if (!gemKey && orInput.value.trim()) { gemKey = orInput.value.trim().split(/[\s,;]+/)[0] || ''; localStorage.setItem('sveta_gem_key', gemKey); }
-      if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
-      if (!groqKey && !gemKey) { alert("Вставь хотя бы один ключ (Groq или Gemini)!"); return; }
+      if (!groqKey && groqInput.value.trim()) { groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey); }
+      if (!gemKey) { alert("Вставь ключ Google Gemini (AIza...)!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       loadHaCache(); initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
