@@ -12,10 +12,13 @@
     #startOverlay { position: fixed; inset: 0; background: rgba(7,8,12,0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; z-index: 10; }
     input.key-field { width: 100%; max-width: 440px; padding: 13px 18px; font-size: 15px; border-radius: 25px; border: 1px solid #ff758c; background: #141622; color: #fff; outline: none; text-align: center; user-select: text; }
     button#wakeBtn { padding: 18px 44px; font-size: 20px; background: linear-gradient(135deg, #ff7eb3, #ff758c); border: none; border-radius: 45px; color: #fff; font-weight: bold; cursor: pointer; margin-top: 6px; }
-    .top-btns { position: fixed; top: 12px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; z-index: 6; max-width: 78%; }
+    .top-btns { position: fixed; top: 12px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; z-index: 6; max-width: 82%; }
     .mini-btn { font-size: 12px; color: #aaa; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); padding: 6px 10px; border-radius: 12px; cursor: pointer; }
     video#camera { position: fixed; top: 12px; left: 14px; width: 64px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(255,117,140,0.4); z-index: 6; background: #000; }
     canvas#snapshot { display: none; }
+    #logModal { position: fixed; inset: 0; background: rgba(7,8,12,0.96); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; z-index: 20; }
+    #logArea { width: 100%; max-width: 720px; height: 60vh; background: #141622; color: #8be9fd; border: 1px solid #ff758c; border-radius: 14px; padding: 14px; font-family: monospace; font-size: 13px; resize: none; user-select: text; outline: none; }
+    .log-actions { display: flex; gap: 10px; }
   </style>
 </head>
 <body>
@@ -23,8 +26,18 @@
     <button class="mini-btn" id="haUrlBtn">ХА: Ссылка</button>
     <button class="mini-btn" id="haTokBtn">ХА: Токен</button>
     <button class="mini-btn" id="voiceBtn">Голос: Zephyr</button>
+    <button class="mini-btn" id="logBtn">Логи</button>
     <button class="mini-btn" id="memBtn">Память</button>
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
+  </div>
+  <div id="logModal">
+    <textarea id="logArea" readonly placeholder="Загрузка логов..."></textarea>
+    <div class="log-actions">
+      <button class="mini-btn" id="copyLogBtn">Копировать</button>
+      <button class="mini-btn" id="dlLogBtn">Скачать .txt</button>
+      <button class="mini-btn" id="clrLogBtn">Очистить</button>
+      <button class="mini-btn" id="closeLogBtn">Закрыть</button>
+    </div>
   </div>
   <div id="startOverlay">
     <input type="text" class="key-field" id="orInput" placeholder="Ключ Google Gemini для ума, камеры и голоса (AIza...)" />
@@ -40,12 +53,40 @@
     const subtitles = document.getElementById('subtitles'), wakeBtn = document.getElementById('wakeBtn');
     const groqInput = document.getElementById('groqInput'), orInput = document.getElementById('orInput');
     const overlay = document.getElementById('startOverlay'), video = document.getElementById('camera'), canvas = document.getElementById('snapshot');
+    const logModal = document.getElementById('logModal'), logArea = document.getElementById('logArea');
     let gemKey = (localStorage.getItem('sveta_gem_key') || '').trim().split(/[\s,;]+/)[0] || '';
     let groqKey = (localStorage.getItem('sveta_groq_key') || '').trim();
     let haUrl = (localStorage.getItem('sveta_ha_url') || '').trim().replace(/\/+$/, '');
     let haToken = (localStorage.getItem('sveta_ha_token') || '').trim();
     if (gemKey) orInput.style.display = 'none';
     if (groqKey) groqInput.style.display = 'none';
+    let localLogs = JSON.parse(localStorage.getItem('sveta_logs') || '[]');
+    async function addLog(msg) {
+      const line = `[${new Date().toLocaleTimeString('ru-RU')}] ${msg}`;
+      localLogs.push(line);
+      if (localLogs.length > 60) localLogs = localLogs.slice(-60);
+      localStorage.setItem('sveta_logs', JSON.stringify(localLogs));
+      if (haUrl && haToken) {
+        fetch(`${haUrl}/api/services/persistent_notification/create`, {
+          method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notification_id: 'sveta_log', title: 'Лог Светланы', message: localLogs.slice(-25).join('\n') })
+        }).catch(() => {});
+      }
+    }
+    document.getElementById('logBtn').onclick = async (e) => {
+      e.stopPropagation(); logModal.style.display = 'flex';
+      logArea.value = localLogs.join('\n') || 'Локальных записей пока нет...';
+      if (haUrl && haToken) {
+        try {
+          const res = await fetch(`${haUrl}/api/states/persistent_notification.sveta_log`, { headers: { 'Authorization': 'Bearer ' + haToken } });
+          if (res.ok) { const d = await res.json(); if (d.attributes?.message) logArea.value = d.attributes.message; }
+        } catch (err) {}
+      }
+    };
+    document.getElementById('copyLogBtn').onclick = (e) => { e.stopPropagation(); logArea.select(); navigator.clipboard?.writeText(logArea.value); subtitles.innerText = 'Логи скопированы!'; };
+    document.getElementById('dlLogBtn').onclick = (e) => { e.stopPropagation(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([logArea.value], { type: 'text/plain' })); a.download = 'sveta_logs.txt'; a.click(); };
+    document.getElementById('clrLogBtn').onclick = (e) => { e.stopPropagation(); localLogs = []; localStorage.removeItem('sveta_logs'); logArea.value = ''; addLog('Журнал очищен'); };
+    document.getElementById('closeLogBtn').onclick = (e) => { e.stopPropagation(); logModal.style.display = 'none'; };
     let voices = [{ id: "Zephyr", name: "Zephyr" }, { id: "Aoede", name: "Aoede" }, { id: "Kore", name: "Kore" }, { id: "Leda", name: "Leda" }];
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
     const voiceBtn = document.getElementById('voiceBtn'), haUrlBtn = document.getElementById('haUrlBtn'), haTokBtn = document.getElementById('haTokBtn');
@@ -83,14 +124,13 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-    let haStatusTag = "", cachedHaInfo = localStorage.getItem('sveta_ha_cache') || "", allLightIds = [];
+    let haStatusTag = "", cachedHaInfo = localStorage.getItem('sveta_ha_cache') || "";
     async function loadHaCache() {
       if (!haUrl || !haToken) return;
       try {
         const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
-        if (!res.ok) return;
+        if (!res.ok) { addLog(`Ошибка кэша ХА: ${res.status}`); return; }
         const list = await res.json();
-        allLightIds = list.filter(x => x.entity_id.startsWith('light.')).map(x => x.entity_id);
         const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player)\./.test(x.entity_id));
         const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 12);
         cachedHaInfo = [...act, ...sns].map(x => {
@@ -98,7 +138,7 @@
           return `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]${ef}`;
         }).join("; ");
         localStorage.setItem('sveta_ha_cache', cachedHaInfo);
-      } catch (e) {}
+      } catch (e) { addLog(`Сеть кэша ХА: ${e.message}`); }
     }
     function rgbToHs(r, g, b) {
       r /= 255; g /= 255; b /= 255;
@@ -109,6 +149,7 @@
     }
     async function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
+      addLog(`Тег от ИИ: ${cmdStr}`);
       const parts = cmdStr.split('|').map(s => s.trim());
       const [dom, act] = (parts[0] || '').split('.');
       const ent = parts[1], raw = parts[2] || '';
@@ -116,28 +157,37 @@
       const hdr = { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' };
       const params = {};
       const rgbM = raw.match(/rgb_color["'\s:]*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/i);
-      const briM = raw.match(/bright?ness_pct["'\s:]*(\d+)/i);
+      const briM = raw.match(/bright?ness(?:_pct)?["'\s:]*(\d+)/i);
       const effM = raw.match(/effect["'\s:]*["']([^"']+)["']/i);
       if (rgbM) params.rgb_color = [Number(rgbM[1]), Number(rgbM[2]), Number(rgbM[3])];
-      if (briM) params.brightness_pct = Number(briM[1]);
+      if (briM) { const v = Number(briM[1]); params.brightness = raw.toLowerCase().includes('pct') ? Math.round(Math.min(100, v) * 2.55) : Math.min(255, v); }
       if (effM) params.effect = effM[1];
       try {
         if (dom === 'light' && act === 'turn_on' && Object.keys(params).length) {
           await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent }) });
           await new Promise(r => setTimeout(r, 180));
-          let res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent, ...params }) });
-          if (!res.ok && params.rgb_color) {
-            const p2 = { ...params, hs_color: rgbToHs(...params.rgb_color) }; delete p2.rgb_color;
-            res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent, ...p2 }) });
+          const p1 = { entity_id: ent, ...params };
+          addLog(`Отправка в ХА: ${JSON.stringify(p1)}`);
+          let res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify(p1) });
+          if (!res.ok) {
+            addLog(`Отказ RGB (${res.status}): ${await res.text()}`);
+            if (params.rgb_color) {
+              const p2 = { entity_id: ent, ...params, hs_color: rgbToHs(...params.rgb_color) }; delete p2.rgb_color;
+              res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify(p2) });
+              if (!res.ok) addLog(`Отказ HS (${res.status}): ${await res.text()}`);
+            }
           }
-          haStatusTag = res.ok ? ` [ХА ✓ ${ent}]` : ` [ХА ERR ${res.status}: ${ent}]`;
+          if (res.ok) addLog(`Успех ХА для ${ent}`);
+          haStatusTag = res.ok ? ` [ХА ✓]` : ` [ХА ERR ${res.status}]`;
         } else {
           const body = { entity_id: ent, ...params };
           if (!Object.keys(params).length && raw) body.value = isNaN(raw) ? raw.replace(/["']/g, '') : Number(raw);
+          addLog(`Отправка в ХА: ${dom}.${act} ${JSON.stringify(body)}`);
           const res = await fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
-          haStatusTag = res.ok ? ` [ХА ✓ ${ent}]` : ` [ХА ERR ${res.status}: ${ent}]`;
+          if (!res.ok) addLog(`Ошибка ХА (${res.status}): ${await res.text()}`);
+          haStatusTag = res.ok ? ` [ХА ✓]` : ` [ХА ERR ${res.status}]`;
         }
-      } catch (e) { haStatusTag = " [ХА сеть]"; }
+      } catch (e) { addLog(`Сбой сети ХА: ${e.message}`); haStatusTag = " [ХА сеть]"; }
     }
     let curAudio = null, curUrl = null;
     function b64ToAudioUrl(b64, mime) {
@@ -168,7 +218,7 @@
             const d = await res.json();
             const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
             if (part) {
-              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
+              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + haStatusTag; haStatusTag = "";
               const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
               a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
             } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
@@ -179,7 +229,7 @@
     }
     function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.1; u.rate = 1.0; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     async function askSvetlana(userText) {
-      isBusy = true; state = 'thinking'; haStatusTag = "";
+      isBusy = true; state = 'thinking'; haStatusTag = ""; addLog(`Голос: ${userText}`);
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
       const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant: [" + cachedHaInfo + "]. Для управления торшерами и лентами WLED используй ТОЛЬКО сущности light.* из списка выше (никогда не выдумывай light.bedroom и не трогай select.*!). В конце ответа пиши тег [HA: light.turn_on | точный_light_id | {\"rgb_color\":[255,0,0],\"brightness_pct\":80}] или [HA: light.turn_off | точный_light_id]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
@@ -202,7 +252,7 @@
           } catch (e) { errTxt = e.message; }
         }
       }
-      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключ Gemini"); startListen(); return; }
+      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключ Gemini"); addLog(`Сбой ИИ: ${errTxt}`); startListen(); return; }
       const haMatches = [...reply.matchAll(/\[HA:\s*([^\]]+)\]/gi)];
       for (const m of haMatches) await callHaService(m[1]);
       reply = reply.replace(/\[HA:[^\]]*\]+/gi, '').trim();
@@ -218,7 +268,7 @@
       rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 600); };
     }
     function startListen() { if (rec && isStarted && !isBusy) try { rec.start(); } catch (e) {} }
-    document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
+    document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || e.target.closest('#logModal') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
     wakeBtn.onclick = async (e) => {
       e.stopPropagation();
       if (!gemKey && orInput.value.trim()) { gemKey = orInput.value.trim().split(/[\s,;]+/)[0] || ''; localStorage.setItem('sveta_gem_key', gemKey); }
@@ -226,7 +276,7 @@
       if (!gemKey) { alert("Вставь ключ Google Gemini (AIza...)!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      setTimeout(loadHaCache, 1500); initCamera(); speak("Ну привет! Я на связи.");
+      addLog('Светлана запущена'); setTimeout(loadHaCache, 1500); initCamera(); speak("Ну привет! Я на связи.");
     };
   </script>
 </body>
