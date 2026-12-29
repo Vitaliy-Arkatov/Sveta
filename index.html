@@ -128,7 +128,7 @@
       try {
         const res = await fetch("https://" + ["api", "groq", "com"].join(".") + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
         const d = await res.json();
-        cachedGroqModels = (d.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
+        cachedGroqModels = (d.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|8b-instant)/i.test(id));
       } catch (e) {}
     }
     async function askSvetlana(userText) {
@@ -139,21 +139,7 @@
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
-      if (isVis) {
-        const imgB64 = captureFrame();
-        if (!imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр (w=" + video.videoWidth + "). Проверь окошко слева сверху!"; startListen(); return; }
-        if (!gemKey) { isBusy = false; state = 'sleep'; subtitles.innerText = "Не введён ключ Gemini во 2-е поле! Нажми «Ключи» сверху."; startListen(); return; }
-        subtitles.innerText = "Смотрю...";
-        for (const gm of ["gemini-3.5-flash-lite", "gemini-3-flash"]) {
-          try {
-            const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
-            const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] }) });
-            const d = await res.json();
-            if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
-            else if (d.error) errTxt = "Gemini: " + d.error.message;
-          } catch (e) { errTxt = "Gemini сеть: " + e.message; }
-        }
-      } else if (groqKey) {
+      if (!isVis && groqKey) {
         subtitles.innerText = "Думаю...";
         if (!cachedGroqModels.length) await loadGroqModels();
         const gHost = ["api", "groq", "com"].join(".");
@@ -166,7 +152,21 @@
           } catch (e) { errTxt = e.message; }
         }
       }
-      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "повтори еще раз"); startListen(); return; }
+      if (!reply && gemKey) {
+        const imgB64 = isVis ? captureFrame() : null;
+        if (isVis && !imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр! Проверь окошко слева сверху."; startListen(); return; }
+        subtitles.innerText = isVis ? "Смотрю..." : "Думаю (резерв)...";
+        const parts = [{ text: sys + "\nДиалог:\n" + chatHistory.map(m => m.role + ": " + m.content).join("\n") }];
+        if (imgB64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64 } });
+        for (const gm of ["gemini-3.5-flash-lite", "gemini-3-flash"]) {
+          try {
+            const res = await fetch("https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent", { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts }] }) });
+            const d = await res.json();
+            if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
+          } catch (e) {}
+        }
+      }
+      if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключи"); startListen(); return; }
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
       chatHistory.push({ role: "assistant", content: reply }); speak(reply);
@@ -185,7 +185,7 @@
       if (!groqKey && groqInput.value.trim()) { groqKey = groqInput.value.trim(); localStorage.setItem('sveta_groq_key', groqKey); }
       if (!gemKey && orInput.value.trim()) { gemKey = orInput.value.trim(); localStorage.setItem('sveta_gem_key', gemKey); }
       if (!elKey && elInput.value.trim()) { elKey = elInput.value.trim(); localStorage.setItem('sveta_el_key', elKey); }
-      if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
+      if (!groqKey && !gemKey) { alert("Вставь хотя бы один ключ (Groq или Gemini)!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
       loadGroqModels(); await initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
