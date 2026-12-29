@@ -105,14 +105,16 @@
       fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
     }
     let curAudio = null, curUrl = null;
-    function pcmToWavUrl(b64) {
-      const bin = atob(b64), len = bin.length, buf = new ArrayBuffer(44 + len), v = new DataView(buf);
+    function b64ToAudioUrl(b64, mime) {
+      const bin = atob(b64), len = bin.length, arr = new Uint8Array(len);
+      for (let i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+      if (mime && (mime.includes('wav') || mime.includes('mp3') || mime.includes('ogg'))) return URL.createObjectURL(new Blob([arr], { type: mime }));
+      const buf = new ArrayBuffer(44 + len), v = new DataView(buf);
       const wr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
       wr(0, 'RIFF'); v.setUint32(4, 36 + len, true); wr(8, 'WAVE'); wr(12, 'fmt '); v.setUint32(16, 16, true);
       v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true); v.setUint32(28, 48000, true);
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, len, true);
-      for (let i = 0; i < len; i++) v.setUint8(44 + i, bin.charCodeAt(i));
-      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
@@ -122,19 +124,21 @@
       let tag = " [Нет ключа Gemini]";
       if (gemKey) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
-        try {
-          const res = await fetch("https://" + gHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-            body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
-          });
-          const d = await res.json();
-          const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
-          if (part) {
-            curUrl = pcmToWavUrl(part.inlineData.data); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
-            const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
-            a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-          } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
-        } catch (e) { tag = " [GemTTS сеть]"; }
+        for (const ttsMod of ["gemini-3.1-flash-tts-preview", "gemini-3-flash"]) {
+          try {
+            const res = await fetch("https://" + gHost + "/v1beta/models/" + ttsMod + ":generateContent", {
+              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
+              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+            });
+            const d = await res.json();
+            const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+            if (part) {
+              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
+              const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
+              a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
+            } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
+          } catch (e) { tag = " [GemTTS сеть]"; }
+        }
       }
       state = 'speaking'; fallbackSpeak(text, tag + haStatusTag); haStatusTag = "";
     }
@@ -187,7 +191,7 @@
       if (!gemKey) { alert("Вставь ключ Google Gemini (AIza...)!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      loadHaCache(); initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
+      setTimeout(loadHaCache, 2000); initCamera(); speak("Ну привет! Я на связи.");
     };
   </script>
 </body>
