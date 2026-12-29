@@ -25,7 +25,7 @@
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
   </div>
   <div id="startOverlay">
-    <input type="text" class="key-field" id="groqInput" placeholder="1. Ключ Groq для ума (gsk_...)" />
+    <input type="text" class="key-field" id="groqInput" placeholder="1. Ключ Groq для ума и голоса (gsk_...)" />
     <input type="text" class="key-field" id="orInput" placeholder="2. Ключ Google Gemini для камеры и голоса (AIza...)" />
     <input type="text" class="key-field" id="elInput" placeholder="3. Ключ ElevenLabs (необязательно)" />
     <button id="wakeBtn">Разбудить Светлану</button>
@@ -54,7 +54,7 @@
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
     const voiceBtn = document.getElementById('voiceBtn');
     voiceBtn.innerText = "Голос: " + voices[vIdx].name;
-    voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; if (isStarted && !isBusy) speak("Привет! Теперь я звучу голосом " + voices[vIdx].name + "."); };
+    voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; subtitles.innerText = "Выбран голос: " + voices[vIdx].name + " (заговорит на следующей фразе)"; };
     document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
@@ -83,7 +83,7 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-    let curAudio = null, curUrl = null;
+    let curAudio = null, curUrl = null, gemCooldown = 0;
     function b64ToAudioUrl(b64, mime) {
       const bin = atob(b64), arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
@@ -95,29 +95,36 @@
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, arr.length, true);
       new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
+    function playUrl(url, label, text) {
+      curUrl = url; state = 'speaking'; subtitles.innerText = text + " [" + label + "]";
+      const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
+      a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]"));
+    }
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
       window.speechSynthesis.cancel(); subtitles.innerText = text + " ⏳";
-      let tag = " [Нет ключа Gemini]";
-      if (gemKey) {
+      let tag = " [Лимит TTS]";
+      if (gemKey && Date.now() > gemCooldown) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
-        for (const m of ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]) {
-          try {
-            const res = await fetch("https://" + gHost + "/v1beta/models/" + m + ":generateContent", {
-              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { languageCode: "ru-RU", voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
-            });
-            const d = await res.json();
-            const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
-            if (part) {
-              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]";
-              const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
-              a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-            } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
-          } catch (e) { tag = " [GemTTS сеть]"; }
-        }
+        try {
+          const res = await fetch("https://" + gHost + "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent", {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
+            body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { languageCode: "ru-RU", voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+          });
+          const d = await res.json();
+          const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+          if (part) { playUrl(b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType), vName, text); return; }
+          if (d.error?.code === 429) gemCooldown = Date.now() + 45000;
+          tag = " [GemTTS: " + (d.error?.code || "err") + "]";
+        } catch (e) { tag = " [GemTTS сеть]"; }
+      }
+      if (groqKey) {
+        try {
+          const res = await fetch("https://" + ["api", "groq", "com"].join(".") + "/openai/v1/audio/speech", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: "canopylabs/orpheus-v1-english", input: text, voice: "autumn", response_format: "wav" }) });
+          if (res.ok) { playUrl(URL.createObjectURL(await res.blob()), "GroqTTS", text); return; }
+        } catch (e) {}
       }
       state = 'speaking'; fallbackSpeak(text, tag);
     }
