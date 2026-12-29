@@ -57,8 +57,8 @@
     if (haUrl) haUrlBtn.innerText = "ХА: Ссылка ✓";
     if (haToken) haTokBtn.innerText = "ХА: Токен ✓";
     voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; subtitles.innerText = "Выбран голос: " + voices[vIdx].name; };
-    haUrlBtn.onclick = (e) => { e.stopPropagation(); const u = prompt("HTTPS адрес Home Assistant:", haUrl); if (u === null) return; haUrl = u.trim().replace(/\/+$/, ''); localStorage.setItem('sveta_ha_url', haUrl); haUrlBtn.innerText = haUrl ? "ХА: Ссылка ✓" : "ХА: Ссылка"; subtitles.innerText = haUrl ? "Ссылка ХА сохранена!" : "Ссылка ХА удалена"; };
-    haTokBtn.onclick = (e) => { e.stopPropagation(); const t = prompt("Долгосрочный токен Home Assistant (eyJ...):", haToken); if (t === null) return; haToken = t.trim(); localStorage.setItem('sveta_ha_token', haToken); haTokBtn.innerText = haToken ? "ХА: Токен ✓" : "ХА: Токен"; subtitles.innerText = haToken ? "Токен ХА сохранён!" : "Токен ХА удалён"; };
+    haUrlBtn.onclick = (e) => { e.stopPropagation(); const u = prompt("HTTPS адрес Home Assistant:", haUrl); if (u === null) return; haUrl = u.trim().replace(/\/+$/, ''); localStorage.setItem('sveta_ha_url', haUrl); haUrlBtn.innerText = haUrl ? "ХА: Ссылка ✓" : "ХА: Ссылка"; cachedHaInfo = ""; loadHaCache(); subtitles.innerText = haUrl ? "Ссылка ХА сохранена!" : "Ссылка ХА удалена"; };
+    haTokBtn.onclick = (e) => { e.stopPropagation(); const t = prompt("Долгосрочный токен Home Assistant (eyJ...):", haToken); if (t === null) return; haToken = t.trim(); localStorage.setItem('sveta_ha_token', haToken); haTokBtn.innerText = haToken ? "ХА: Токен ✓" : "ХА: Токен"; cachedHaInfo = ""; loadHaCache(); subtitles.innerText = haToken ? "Токен ХА сохранён!" : "Токен ХА удалён"; };
     document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
@@ -87,17 +87,17 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-    let haStatusTag = "";
-    async function getHaSummary() {
-      if (!haUrl || !haToken) return "НЕ_НАСТРОЕН";
+    let haStatusTag = "", cachedHaInfo = "";
+    async function loadHaCache() {
+      if (!haUrl || !haToken) return;
       try {
         const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
-        if (!res.ok) return "ОШИБКА_ХА_" + res.status;
+        if (!res.ok) { cachedHaInfo = "ОШИБКА_ХА_" + res.status; return; }
         const list = await res.json();
         const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player)\./.test(x.entity_id));
-        const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 25);
-        return [...act, ...sns].map(x => `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]=${x.state}${x.attributes?.unit_of_measurement || ''}`).join("; ");
-      } catch (e) { return "ОШИБКА_CORS_ИЛИ_СЕТИ"; }
+        const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 20);
+        cachedHaInfo = [...act, ...sns].map(x => `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]=${x.state}${x.attributes?.unit_of_measurement || ''}`).join("; ");
+      } catch (e) { cachedHaInfo = "ОШИБКА_CORS_ИЛИ_СЕТИ"; }
     }
     async function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
@@ -131,19 +131,21 @@
       let tag = " [Нет ключа Gemini]";
       if (gemKeys.length) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
         try {
           const res = await fetch("https://" + gHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKeys[gemIdx] },
-            body: JSON.stringify({ contents: [{ parts: [{ text: "Скажи тепло и естественно по-русски: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+            method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKeys[gemIdx] },
+            body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
           });
+          clearTimeout(to);
           const d = await res.json();
           const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
           if (part) {
             curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
             const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
             a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-          } else if (d.error) tag = " [TTS: " + d.error.code + " " + d.error.message.slice(0, 50) + "]";
-        } catch (e) { tag = " [GemTTS сеть]"; }
+          } else if (d.error) tag = " [TTS: " + d.error.code + "]";
+        } catch (e) { clearTimeout(to); tag = e.name === 'AbortError' ? " [TTS таймаут]" : " [GemTTS сеть]"; }
       }
       state = 'speaking'; fallbackSpeak(text, tag + haStatusTag); haStatusTag = "";
     }
@@ -154,7 +156,9 @@
       try {
         const res = await fetch("https://" + ["api", "groq", "com"].join(".") + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
         const d = await res.json();
-        cachedGroqModels = (d.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|8b-instant)/i.test(id));
+        const fast = (d.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral)/i.test(id) && !/(whisper|guard|tts|orpheus|vision|8b-instant|deepseek|qwq)/i.test(id));
+        fast.sort((a, b) => (b.includes('70b') ? 1 : 0) - (a.includes('70b') ? 1 : 0));
+        cachedGroqModels = fast;
       } catch (e) {}
     }
     async function askSvetlana(userText) {
@@ -162,10 +166,11 @@
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const isHa = /(свет|ламп|люстр|бра|лент|wled|подсвет|гирлянд|выключ|включ|розетк|температур|влажност|датчик|сценари|дом|кухн|зал|спальн|коридор|прихож|кондиционер|обогрев|бойлер|чайник|пылесос|телевизор|вентилятор|штор|ха|home)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const haInfo = isHa ? await getHaSummary() : '';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (haInfo ? " Умный дом Home Assistant: [" + haInfo + "]. ОБЯЗАТЕЛЬНО для управления добавь в самый конец ответа тег [HA: domain.service | exact_entity_id] (например [HA: light.turn_on | light.wled] или [HA: light.turn_off | light.wled]), иначе действие не выполнится!" : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      if (isHa && haUrl && haToken && !cachedHaInfo) await loadHaCache();
+      const haInfo = isHa ? cachedHaInfo : '';
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (haInfo ? " Умный дом Home Assistant (формат Имя [entity_id]=состояние): [" + haInfo + "]. Чтобы включить/выключить/запустить устройство, ОБЯЗАТЕЛЬНО добавь в конец ответа точный тег [HA: domain.service | exact_entity_id] (например [HA: light.turn_on | light.wled]), иначе ничего не сработает!" : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
-      if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
+      if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
       let reply = "", errTxt = "";
       if (!isVis && groqKey) {
         subtitles.innerText = "Думаю...";
@@ -173,7 +178,7 @@
         const gHost = ["api", "groq", "com"].join(".");
         for (const mod of cachedGroqModels) {
           try {
-            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 200, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 180, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
             const d = await res.json();
             if (d.choices?.[0]?.message?.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
@@ -186,7 +191,7 @@
         subtitles.innerText = isVis ? "Смотрю..." : "Думаю (резерв)...";
         const parts = [{ text: sys + "\nДиалог:\n" + chatHistory.map(m => m.role + ": " + m.content).join("\n") }];
         if (imgB64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64 } });
-        for (const gm of ["gemini-3.5-flash-lite", "gemini-3-flash"]) {
+        for (const gm of ["gemini-2.5-flash", "gemini-2.5-flash-lite"]) {
           try {
             const res = await fetch("https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent", { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKeys[gemIdx] }, body: JSON.stringify({ contents: [{ parts }] }) });
             const d = await res.json();
@@ -197,6 +202,7 @@
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключи"); startListen(); return; }
       const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
       for (const m of haMatches) await callHaService(m[1]);
+      if (haMatches.length) loadHaCache();
       reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
@@ -219,7 +225,7 @@
       if (!groqKey && !gemKeys.length) { alert("Вставь хотя бы один ключ (Groq или Gemini)!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      loadGroqModels(); await initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
+      loadGroqModels(); loadHaCache(); await initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
     };
   </script>
 </body>
