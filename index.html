@@ -20,6 +20,7 @@
 </head>
 <body>
   <div class="top-btns">
+    <button class="mini-btn" id="haBtn">ХА</button>
     <button class="mini-btn" id="voiceBtn">Голос: Zephyr</button>
     <button class="mini-btn" id="memBtn">Память</button>
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
@@ -43,6 +44,8 @@
     let gemRaw = (localStorage.getItem('sveta_gem_key') || '').trim();
     let gemKeys = gemRaw ? gemRaw.split(/[\s,;]+/).filter(Boolean) : [], gemIdx = 0;
     let elKey = (localStorage.getItem('sveta_el_key') || '').trim();
+    let haUrl = (localStorage.getItem('sveta_ha_url') || '').trim().replace(/\/+$/, '');
+    let haToken = (localStorage.getItem('sveta_ha_token') || '').trim();
     if (groqKey) groqInput.style.display = 'none';
     if (gemKeys.length) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
@@ -56,6 +59,16 @@
     const voiceBtn = document.getElementById('voiceBtn');
     voiceBtn.innerText = "Голос: " + voices[vIdx].name;
     voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; subtitles.innerText = "Выбран голос: " + voices[vIdx].name; };
+    document.getElementById('haBtn').onclick = (e) => {
+      e.stopPropagation();
+      const u = prompt("HTTPS адрес Home Assistant (например https://site.com):", haUrl);
+      if (u === null) return;
+      const t = prompt("Долгосрочный токен доступа (Long-Lived Access Token):", haToken);
+      if (t === null) return;
+      haUrl = u.trim().replace(/\/+$/, ''); haToken = t.trim();
+      localStorage.setItem('sveta_ha_url', haUrl); localStorage.setItem('sveta_ha_token', haToken);
+      subtitles.innerText = haUrl ? "ХА сохранён! Обновляю устройства..." : "ХА отключён";
+    };
     document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
@@ -84,6 +97,25 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
+    async function getHaSummary() {
+      if (!haUrl || !haToken) return "";
+      try {
+        const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
+        if (!res.ok) return "";
+        const list = await res.json();
+        return list.filter(x => /^(light|switch|script|scene|climate|sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name)
+          .slice(0, 45).map(x => `${x.attributes.friendly_name} (${x.entity_id}): ${x.state}${x.attributes.unit_of_measurement || ''}`).join("; ");
+      } catch (e) { return ""; }
+    }
+    async function callHaService(cmdStr) {
+      if (!haUrl || !haToken) return;
+      const [srv, ent, val] = cmdStr.split('|').map(s => s.trim());
+      const [dom, act] = (srv || '').split('.');
+      if (!dom || !act || !ent) return;
+      const body = { entity_id: ent };
+      if (val !== undefined && val !== '') body.value = isNaN(val) ? val : Number(val);
+      fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+    }
     let curAudio = null, curUrl = null;
     function b64ToAudioUrl(b64, mime) {
       const bin = atob(b64), arr = new Uint8Array(bin.length);
@@ -137,8 +169,10 @@
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
+      const isHa = /(свет|ламп|выключ|включ|розетк|температур|влажност|датчик|сценари|дом|кухн|зал|спальн|коридор|прихож|кондиционер|обогрев|бойлер|чайник|пылесос)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const haInfo = (isHa && haUrl && haToken) ? await getHaSummary() : '';
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (haInfo ? " Умный дом (Home Assistant): [" + haInfo + "]. Чтобы управлять устройством, добавь в конце [HA: service | entity_id] (например [HA: light.turn_on | light.kitchen])." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
@@ -148,7 +182,7 @@
         const gHost = ["api", "groq", "com"].join(".");
         for (const mod of cachedGroqModels) {
           try {
-            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 160, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 180, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
             const d = await res.json();
             if (d.choices?.[0]?.message?.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
@@ -170,6 +204,9 @@
         }
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключи"); startListen(); return; }
+      const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
+      haMatches.forEach(m => callHaService(m[1]));
+      reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
       chatHistory.push({ role: "assistant", content: reply }); speak(reply);
