@@ -214,7 +214,7 @@
           try {
             const res = await fetch("https://" + gHost + "/v1beta/models/" + ttsMod + ":generateContent", {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-              body: JSON.stringify({ contents: [{ parts: [{ text: "Прочитай вслух: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
             });
             const d = await res.json();
             const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
