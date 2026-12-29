@@ -153,10 +153,10 @@
         subtitles.innerText = isVis ? "Смотрю..." : "Думаю...";
         const contents = chatHistory.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
         if (imgB64) contents[contents.length - 1].parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64 } });
-        for (const gm of ["gemini-2.5-flash-lite", "gemini-2.5-flash"]) {
+        const gHost = ["generativelanguage", "googleapis", "com"].join(".");
+        for (const gm of ["gemini-3.5-flash-lite", "gemini-3-flash"]) {
           try {
-            const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
-            const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents }) });
+            const res = await fetch("https://" + gHost + "/v1beta/models/" + gm + ":generateContent", { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents }) });
             const d = await res.json();
             if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
