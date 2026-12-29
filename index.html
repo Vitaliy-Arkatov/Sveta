@@ -25,7 +25,7 @@
   <div class="top-btns">
     <button class="mini-btn" id="haUrlBtn">ХА: Ссылка</button>
     <button class="mini-btn" id="haTokBtn">ХА: Токен</button>
-    <button class="mini-btn" id="voiceBtn">Голос: Zephyr</button>
+    <button class="mini-btn" id="voiceBtn">Голос: ХА: Светлана</button>
     <button class="mini-btn" id="logBtn">Логи</button>
     <button class="mini-btn" id="memBtn">Память</button>
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
@@ -87,7 +87,7 @@
     document.getElementById('dlLogBtn').onclick = (e) => { e.stopPropagation(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([logArea.value], { type: 'text/plain' })); a.download = 'sveta_logs.txt'; a.click(); };
     document.getElementById('clrLogBtn').onclick = (e) => { e.stopPropagation(); localLogs = []; localStorage.removeItem('sveta_logs'); logArea.value = ''; addLog('Журнал очищен'); };
     document.getElementById('closeLogBtn').onclick = (e) => { e.stopPropagation(); logModal.style.display = 'none'; };
-    let voices = [{ id: "Zephyr", name: "Zephyr" }, { id: "Aoede", name: "Aoede" }, { id: "Kore", name: "Kore" }, { id: "Leda", name: "Leda" }];
+    let voices = [{ id: "HA_TTS", name: "ХА: Светлана" }, { id: "Zephyr", name: "Zephyr" }, { id: "Aoede", name: "Aoede" }, { id: "Kore", name: "Kore" }, { id: "Leda", name: "Leda" }];
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
     const voiceBtn = document.getElementById('voiceBtn'), haUrlBtn = document.getElementById('haUrlBtn'), haTokBtn = document.getElementById('haTokBtn');
     voiceBtn.innerText = "Голос: " + voices[vIdx].name;
@@ -202,14 +202,42 @@
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, len, true);
       new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
+
+    async function speakViaHa(text) {
+      if (!haUrl || !haToken) return false;
+      try {
+        const res = await fetch(haUrl + "/api/tts_get_url", {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engine_id: "tts.edge_tts", message: text, language: "ru-RU", options: { voice: "ru-RU-SvetlanaNeural" } })
+        });
+        if (!res.ok) { addLog(`Ошибка TTS ХА (${res.status}): ${await res.text()}`); return false; }
+        const d = await res.json();
+        if (d.url) {
+          const audioUrl = d.url.startsWith('http') ? d.url : (haUrl + d.url);
+          state = 'speaking'; subtitles.innerText = text + haStatusTag; haStatusTag = "";
+          const a = new Audio(audioUrl); curAudio = a;
+          a.onended = finishSpeak;
+          a.onerror = () => fallbackSpeak(text, " [ХА аудио сбой]");
+          await a.play();
+          return true;
+        }
+      } catch (e) { addLog(`Сбой TTS ХА: ${e.message}`); }
+      return false;
+    }
+
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
       window.speechSynthesis.cancel(); subtitles.innerText = text + haStatusTag + " ⏳";
+      const vName = voices[vIdx].id;
+      if (vName === "HA_TTS") {
+        if (await speakViaHa(text)) return;
+      }
       let tag = " [Нет ключа Gemini]";
-      if (gemKey) {
-        const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
+      if (gemKey && vName !== "HA_TTS") {
+        const gHost = ["generativelanguage", "googleapis", "com"].join(".");
         for (const ttsMod of ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]) {
           try {
             const res = await fetch("https://" + gHost + "/v1beta/models/" + ttsMod + ":generateContent", {
@@ -225,13 +253,22 @@
             } else if (d.error) {
               tag = " [GemTTS: " + d.error.code + "]";
               addLog(`Ошибка TTS (${ttsMod}): ${d.error.code} - ${d.error.message}`);
+              if (d.error.code === 429) {
+                if (await speakViaHa(text)) return;
+                break;
+              }
             }
           } catch (e) { tag = " [GemTTS сеть]"; }
         }
       }
+      if (vName === "HA_TTS" || tag.includes("429")) {
+        if (await speakViaHa(text)) return;
+      }
       state = 'speaking'; fallbackSpeak(text, tag + haStatusTag); haStatusTag = "";
     }
+
     function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.1; u.rate = 1.0; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
+
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking'; haStatusTag = ""; addLog(`Голос: ${userText}`);
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
@@ -264,6 +301,7 @@
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
       chatHistory.push({ role: "assistant", content: reply }); speak(reply);
     }
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = SR ? new SR() : null;
     if (rec) {
