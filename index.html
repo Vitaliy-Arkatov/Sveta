@@ -135,7 +135,8 @@
         const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 12);
         cachedHaInfo = [...act, ...sns].map(x => {
           const ef = (x.entity_id.startsWith('light.') && x.attributes?.effect_list) ? ` эффекты:(${x.attributes.effect_list.slice(0, 8).join(',')})` : '';
-          return `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]${ef}`;
+          const st = x.entity_id.startsWith('sensor.') ? `=${x.state}${x.attributes?.unit_of_measurement || ''}` : '';
+          return `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]${st}${ef}`;
         }).join("; ");
         localStorage.setItem('sveta_ha_cache', cachedHaInfo);
       } catch (e) { addLog(`Сеть кэша ХА: ${e.message}`); }
@@ -209,11 +210,11 @@
       let tag = " [Нет ключа Gemini]";
       if (gemKey) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
-        for (const ttsMod of ["gemini-3.1-flash-tts-preview", "gemini-3-flash"]) {
+        for (const ttsMod of ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]) {
           try {
             const res = await fetch("https://" + gHost + "/v1beta/models/" + ttsMod + ":generateContent", {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+              body: JSON.stringify({ contents: [{ parts: [{ text: "Прочитай вслух: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
             });
             const d = await res.json();
             const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
@@ -221,7 +222,10 @@
               curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + haStatusTag; haStatusTag = "";
               const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
               a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-            } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
+            } else if (d.error) {
+              tag = " [GemTTS: " + d.error.code + "]";
+              addLog(`Ошибка TTS (${ttsMod}): ${d.error.code} - ${d.error.message}`);
+            }
           } catch (e) { tag = " [GemTTS сеть]"; }
         }
       }
