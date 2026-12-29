@@ -122,6 +122,15 @@
       state = 'speaking'; fallbackSpeak(text, tag);
     }
     function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.1; u.rate = 1.0; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
+    let cachedGroqModels = [];
+    async function loadGroqModels() {
+      if (!groqKey) return;
+      try {
+        const res = await fetch("https://" + ["api", "groq", "com"].join(".") + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
+        const d = await res.json();
+        cachedGroqModels = (d.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
+      } catch (e) {}
+    }
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
@@ -146,8 +155,9 @@
         }
       } else if (groqKey) {
         subtitles.innerText = "Думаю...";
+        if (!cachedGroqModels.length) await loadGroqModels();
         const gHost = ["api", "groq", "com"].join(".");
-        for (const mod of ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]) {
+        for (const mod of cachedGroqModels) {
           try {
             const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 160, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
             const d = await res.json();
@@ -178,7 +188,7 @@
       if (!groqKey) { alert("Вставь ключ Groq (gsk_...) в первое поле!"); return; }
       isStarted = true; overlay.style.display = 'none';
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      await initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
+      loadGroqModels(); await initCamera(); speak("Ну привет! Проверь окошко камеры в левом верхнем углу.");
     };
   </script>
 </body>
