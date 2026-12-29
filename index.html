@@ -12,15 +12,16 @@
     #startOverlay { position: fixed; inset: 0; background: rgba(7,8,12,0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; z-index: 10; }
     input.key-field { width: 100%; max-width: 440px; padding: 13px 18px; font-size: 15px; border-radius: 25px; border: 1px solid #ff758c; background: #141622; color: #fff; outline: none; text-align: center; user-select: text; }
     button#wakeBtn { padding: 18px 44px; font-size: 20px; background: linear-gradient(135deg, #ff7eb3, #ff758c); border: none; border-radius: 45px; color: #fff; font-weight: bold; cursor: pointer; margin-top: 6px; }
-    .top-btns { position: fixed; top: 12px; right: 14px; display: flex; gap: 8px; z-index: 6; }
-    .mini-btn { font-size: 12px; color: #aaa; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); padding: 6px 12px; border-radius: 12px; cursor: pointer; }
+    .top-btns { position: fixed; top: 12px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; z-index: 6; max-width: 78%; }
+    .mini-btn { font-size: 12px; color: #aaa; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); padding: 6px 10px; border-radius: 12px; cursor: pointer; }
     video#camera { position: fixed; top: 12px; left: 14px; width: 64px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(255,117,140,0.4); z-index: 6; background: #000; }
     canvas#snapshot { display: none; }
   </style>
 </head>
 <body>
   <div class="top-btns">
-    <button class="mini-btn" id="haBtn">ХА</button>
+    <button class="mini-btn" id="haUrlBtn">ХА: Ссылка</button>
+    <button class="mini-btn" id="haTokBtn">ХА: Токен</button>
     <button class="mini-btn" id="voiceBtn">Голос: Zephyr</button>
     <button class="mini-btn" id="memBtn">Память</button>
     <button class="mini-btn" id="resetKeyBtn">Ключи</button>
@@ -56,19 +57,13 @@
       { id: "Leda", name: "Leda" }
     ];
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
-    const voiceBtn = document.getElementById('voiceBtn');
+    const voiceBtn = document.getElementById('voiceBtn'), haUrlBtn = document.getElementById('haUrlBtn'), haTokBtn = document.getElementById('haTokBtn');
     voiceBtn.innerText = "Голос: " + voices[vIdx].name;
+    if (haUrl) haUrlBtn.innerText = "ХА: Ссылка ✓";
+    if (haToken) haTokBtn.innerText = "ХА: Токен ✓";
     voiceBtn.onclick = (e) => { e.stopPropagation(); vIdx = (vIdx + 1) % voices.length; localStorage.setItem('sveta_voice_idx', vIdx); voiceBtn.innerText = "Голос: " + voices[vIdx].name; subtitles.innerText = "Выбран голос: " + voices[vIdx].name; };
-    document.getElementById('haBtn').onclick = (e) => {
-      e.stopPropagation();
-      const u = prompt("HTTPS адрес Home Assistant (например https://site.com):", haUrl);
-      if (u === null) return;
-      const t = prompt("Долгосрочный токен доступа (Long-Lived Access Token):", haToken);
-      if (t === null) return;
-      haUrl = u.trim().replace(/\/+$/, ''); haToken = t.trim();
-      localStorage.setItem('sveta_ha_url', haUrl); localStorage.setItem('sveta_ha_token', haToken);
-      subtitles.innerText = haUrl ? "ХА сохранён! Обновляю устройства..." : "ХА отключён";
-    };
+    haUrlBtn.onclick = (e) => { e.stopPropagation(); const u = prompt("HTTPS адрес Home Assistant:", haUrl); if (u === null) return; haUrl = u.trim().replace(/\/+$/, ''); localStorage.setItem('sveta_ha_url', haUrl); haUrlBtn.innerText = haUrl ? "ХА: Ссылка ✓" : "ХА: Ссылка"; subtitles.innerText = haUrl ? "Ссылка ХА сохранена!" : "Ссылка ХА удалена"; };
+    haTokBtn.onclick = (e) => { e.stopPropagation(); const t = prompt("Долгосрочный токен Home Assistant (eyJ...):", haToken); if (t === null) return; haToken = t.trim(); localStorage.setItem('sveta_ha_token', haToken); haTokBtn.innerText = haToken ? "ХА: Токен ✓" : "ХА: Токен"; subtitles.innerText = haToken ? "Токен ХА сохранён!" : "Токен ХА удалён"; };
     document.getElementById('resetKeyBtn').onclick = (e) => { e.stopPropagation(); localStorage.removeItem('sveta_groq_key'); localStorage.removeItem('sveta_gem_key'); localStorage.removeItem('sveta_el_key'); location.reload(); };
     document.getElementById('memBtn').onclick = (e) => { e.stopPropagation(); const ed = prompt("Память Светланы:", localStorage.getItem('sveta_long_memory') || 'Пусто'); if (ed !== null) localStorage.setItem('sveta_long_memory', ed.trim()); };
     let state = 'sleep', isBusy = false, activeDialog = false, dialogTimer = null, isStarted = false, chatHistory = [];
