@@ -123,7 +123,7 @@
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, arr.length, true);
       new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
-    async function speak(text, retry = false) {
+    async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
@@ -131,26 +131,19 @@
       let tag = " [Нет ключа Gemini]";
       if (gemKeys.length) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
-        for (let k = 0; k < gemKeys.length; k++) {
-          const key = gemKeys[(gemIdx + k) % gemKeys.length];
-          try {
-            const res = await fetch("https://" + gHost + "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent", {
-              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { languageCode: "ru-RU", voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
-            });
-            const d = await res.json();
-            const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
-            if (part) {
-              gemIdx = (gemIdx + k) % gemKeys.length;
-              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
-              const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
-              a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-            } else if (d.error) {
-              if (d.error.code === 429 && !retry) { await new Promise(r => setTimeout(r, 1500)); return speak(text, true); }
-              tag = " [GemTTS: " + d.error.code + "]";
-            }
-          } catch (e) { tag = " [GemTTS сеть]"; }
-        }
+        try {
+          const res = await fetch("https://" + gHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKeys[gemIdx] },
+            body: JSON.stringify({ contents: [{ parts: [{ text: "Скажи тепло и естественно по-русски: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+          });
+          const d = await res.json();
+          const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+          if (part) {
+            curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
+            const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
+            a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
+          } else if (d.error) tag = " [TTS: " + d.error.code + " " + d.error.message.slice(0, 50) + "]";
+        } catch (e) { tag = " [GemTTS сеть]"; }
       }
       state = 'speaking'; fallbackSpeak(text, tag + haStatusTag); haStatusTag = "";
     }
