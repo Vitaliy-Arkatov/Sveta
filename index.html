@@ -118,13 +118,16 @@
         if (!imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр (w=" + video.videoWidth + "). Проверь окошко слева сверху!"; startListen(); return; }
         if (!gemKey) { isBusy = false; state = 'sleep'; subtitles.innerText = "Не введён ключ Gemini во 2-е поле! Нажми «Ключи» сверху."; startListen(); return; }
         subtitles.innerText = "Смотрю в камеру (Gemini)...";
-        try {
-          const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/gemini-2.5-flash:generateContent";
-          const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] }) });
-          const d = await res.json();
-          if (d.candidates && d.candidates[0] && d.candidates[0].content) reply = d.candidates[0].content.parts[0].text.trim();
-          else if (d.error) errTxt = "Gemini: " + d.error.message;
-        } catch (e) { errTxt = "Gemini сеть: " + e.message; }
+        const gModels = ["gemini-3.5-flash-lite", "gemini-3-flash", "gemini-2.5-flash"];
+        for (const gm of gModels) {
+          try {
+            const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
+            const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] }) });
+            const d = await res.json();
+            if (d.candidates && d.candidates[0] && d.candidates[0].content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
+            else if (d.error) errTxt = "Gemini (" + gm + "): " + d.error.message;
+          } catch (e) { errTxt = "Gemini сеть: " + e.message; }
+        }
       } else if (groqKey) {
         subtitles.innerText = "Думаю...";
         try {
