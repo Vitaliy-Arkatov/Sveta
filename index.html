@@ -83,32 +83,53 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
-    let haStatusTag = "", cachedHaInfo = "";
+    let haStatusTag = "", cachedHaInfo = "", allLightIds = [];
     async function loadHaCache() {
       if (!haUrl || !haToken) return;
       try {
         const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
         if (!res.ok) return;
         const list = await res.json();
-        const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player|select|number)\./.test(x.entity_id));
+        allLightIds = list.filter(x => x.entity_id.startsWith('light.')).map(x => x.entity_id);
+        const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player)\./.test(x.entity_id));
         const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 12);
         cachedHaInfo = [...act, ...sns].map(x => {
-          const ef = (x.entity_id.startsWith('light.') && x.attributes?.effect_list) ? ` эффекты:(${x.attributes.effect_list.slice(0, 12).join(',')})` : '';
+          const ef = (x.entity_id.startsWith('light.') && x.attributes?.effect_list) ? ` эффекты:(${x.attributes.effect_list.slice(0, 10).join(',')})` : '';
           return `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]${ef}`;
         }).join("; ");
       } catch (e) {}
     }
-    function callHaService(cmdStr) {
+    function rgbToHs(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0, s = max === 0 ? 0 : d / max;
+      if (d !== 0) { h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? ((b - r) / d + 2) : ((r - g) / d + 4); h *= 60; }
+      return [Math.round(h), Math.round(s * 100)];
+    }
+    async function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
       const parts = cmdStr.split('|').map(s => s.trim());
       const [dom, act] = (parts[0] || '').split('.');
-      const ent = parts[1];
+      let ent = parts[1];
       if (!dom || !act || !ent) return;
       const body = { entity_id: ent };
       if (parts[2]) {
         try { Object.assign(body, JSON.parse(parts[2])); } catch (e) { body.value = isNaN(parts[2]) ? parts[2] : Number(parts[2]); }
       }
-      fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+      if (dom === 'light' && body.rgb_color) {
+        if (!body.effect) body.effect = "Solid";
+        const seg = allLightIds.find(id => id.startsWith(ent + '_segment'));
+        if (seg) body.entity_id = [ent, seg];
+      }
+      const hdr = { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' };
+      try {
+        let res = await fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
+        if (!res.ok && body.rgb_color) {
+          body.hs_color = rgbToHs(...body.rgb_color); delete body.rgb_color;
+          res = await fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
+        }
+        haStatusTag = res.ok ? ` [ХА ✓ ${ent}]` : ` [ХА ERR ${res.status}: ${ent}]`;
+      } catch (e) { haStatusTag = " [ХА сеть]"; }
     }
     let curAudio = null, curUrl = null;
     function b64ToAudioUrl(b64, mime) {
@@ -153,7 +174,7 @@
       isBusy = true; state = 'thinking'; haStatusTag = "";
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant (устройства WLED и др.): [" + cachedHaInfo + "]. Для управления в конце ответа пиши [HA: domain.service | exact_entity_id | JSON_параметры]. Примеры для WLED: [HA: light.turn_on | light.wled | {\"rgb_color\":[255,0,0],\"brightness_pct\":80}], [HA: light.turn_on | light.wled | {\"brightness_pct\":30}], [HA: light.turn_on | light.wled | {\"effect\":\"Rainbow\"}], [HA: light.turn_off | light.wled]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (cachedHaInfo ? " Умный дом Home Assistant: [" + cachedHaInfo + "]. Для управления лентами WLED ВСЕГДА используй только сущности light.* (никогда select.*!) и пиши в конце ответа [HA: light.turn_on | точный_light_entity_id | JSON]. Примеры: [HA: light.turn_on | light.wled | {\"rgb_color\":[255,0,0],\"brightness_pct\":80}], [HA: light.turn_on | light.wled | {\"brightness_pct\":30}], [HA: light.turn_on | light.wled | {\"effect\":\"Rainbow\"}]." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
@@ -175,7 +196,7 @@
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключ Gemini"); startListen(); return; }
       const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
-      if (haMatches.length) { haStatusTag = " [ХА ✓]"; haMatches.forEach(m => callHaService(m[1])); }
+      for (const m of haMatches) await callHaService(m[1]);
       reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
