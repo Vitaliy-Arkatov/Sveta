@@ -50,12 +50,7 @@
     if (groqKey) groqInput.style.display = 'none';
     if (gemKeys.length) orInput.style.display = 'none';
     if (elKey) elInput.style.display = 'none';
-    let voices = [
-      { id: "Zephyr", name: "Zephyr" },
-      { id: "Aoede", name: "Aoede" },
-      { id: "Kore", name: "Kore" },
-      { id: "Leda", name: "Leda" }
-    ];
+    let voices = [{ id: "Zephyr", name: "Zephyr" }, { id: "Aoede", name: "Aoede" }, { id: "Kore", name: "Kore" }, { id: "Leda", name: "Leda" }];
     let vIdx = parseInt(localStorage.getItem('sveta_voice_idx') || '0', 10) % voices.length;
     const voiceBtn = document.getElementById('voiceBtn'), haUrlBtn = document.getElementById('haUrlBtn'), haTokBtn = document.getElementById('haTokBtn');
     voiceBtn.innerText = "Голос: " + voices[vIdx].name;
@@ -92,15 +87,17 @@
     function captureFrame() { if (!video.videoWidth || !video.videoHeight) return null; canvas.width = 480; canvas.height = (video.videoHeight / video.videoWidth) * 480; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; }
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
+    let haStatusTag = "";
     async function getHaSummary() {
-      if (!haUrl || !haToken) return "";
+      if (!haUrl || !haToken) return "НЕ_НАСТРОЕН";
       try {
         const res = await fetch(haUrl + "/api/states", { headers: { 'Authorization': 'Bearer ' + haToken } });
-        if (!res.ok) return "";
+        if (!res.ok) return "ОШИБКА_ХА_" + res.status;
         const list = await res.json();
-        return list.filter(x => /^(light|switch|script|scene|climate|sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name)
-          .slice(0, 45).map(x => `${x.attributes.friendly_name} (${x.entity_id}): ${x.state}${x.attributes.unit_of_measurement || ''}`).join("; ");
-      } catch (e) { return ""; }
+        const act = list.filter(x => /^(light|switch|script|scene|climate|cover|fan|media_player)\./.test(x.entity_id));
+        const sns = list.filter(x => /^(sensor|binary_sensor)\./.test(x.entity_id) && x.attributes?.friendly_name).slice(0, 25);
+        return [...act, ...sns].map(x => `${x.attributes?.friendly_name || x.entity_id} [${x.entity_id}]=${x.state}${x.attributes?.unit_of_measurement || ''}`).join("; ");
+      } catch (e) { return "ОШИБКА_CORS_ИЛИ_СЕТИ"; }
     }
     async function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
@@ -109,7 +106,10 @@
       if (!dom || !act || !ent) return;
       const body = { entity_id: ent };
       if (val !== undefined && val !== '') body.value = isNaN(val) ? val : Number(val);
-      fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+      try {
+        const res = await fetch(`${haUrl}/api/services/${dom}/${act}`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + haToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        haStatusTag = res.ok ? ` [ХА OK: ${ent}]` : ` [ХА ERR ${res.status}: ${ent}]`;
+      } catch (e) { haStatusTag = " [ХА сбой сети]"; }
     }
     let curAudio = null, curUrl = null;
     function b64ToAudioUrl(b64, mime) {
@@ -123,11 +123,11 @@
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, arr.length, true);
       new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
-    async function speak(text) {
+    async function speak(text, retry = false) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
-      window.speechSynthesis.cancel(); subtitles.innerText = text + " ⏳";
+      window.speechSynthesis.cancel(); subtitles.innerText = text + haStatusTag + " ⏳";
       let tag = " [Нет ключа Gemini]";
       if (gemKeys.length) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
@@ -142,14 +142,17 @@
             const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
             if (part) {
               gemIdx = (gemIdx + k) % gemKeys.length;
-              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]";
+              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]" + haStatusTag; haStatusTag = "";
               const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
               a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
-            } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
+            } else if (d.error) {
+              if (d.error.code === 429 && !retry) { await new Promise(r => setTimeout(r, 1500)); return speak(text, true); }
+              tag = " [GemTTS: " + d.error.code + "]";
+            }
           } catch (e) { tag = " [GemTTS сеть]"; }
         }
       }
-      state = 'speaking'; fallbackSpeak(text, tag);
+      state = 'speaking'; fallbackSpeak(text, tag + haStatusTag); haStatusTag = "";
     }
     function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.1; u.rate = 1.0; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     let cachedGroqModels = [];
@@ -162,12 +165,12 @@
       } catch (e) {}
     }
     async function askSvetlana(userText) {
-      isBusy = true; state = 'thinking';
+      isBusy = true; state = 'thinking'; haStatusTag = "";
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
-      const isHa = /(свет|ламп|выключ|включ|розетк|температур|влажност|датчик|сценари|дом|кухн|зал|спальн|коридор|прихож|кондиционер|обогрев|бойлер|чайник|пылесос)/i.test(userText);
+      const isHa = /(свет|ламп|люстр|бра|лент|wled|подсвет|гирлянд|выключ|включ|розетк|температур|влажност|датчик|сценари|дом|кухн|зал|спальн|коридор|прихож|кондиционер|обогрев|бойлер|чайник|пылесос|телевизор|вентилятор|штор|ха|home)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const haInfo = (isHa && haUrl && haToken) ? await getHaSummary() : '';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (haInfo ? " Умный дом (Home Assistant): [" + haInfo + "]. Чтобы управлять устройством, добавь в конце [HA: service | entity_id] (например [HA: light.turn_on | light.kitchen])." : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const haInfo = isHa ? await getHaSummary() : '';
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]." + (haInfo ? " Умный дом Home Assistant: [" + haInfo + "]. ОБЯЗАТЕЛЬНО для управления добавь в самый конец ответа тег [HA: domain.service | exact_entity_id] (например [HA: light.turn_on | light.wled] или [HA: light.turn_off | light.wled]), иначе действие не выполнится!" : "") + " Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
       if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
@@ -177,7 +180,7 @@
         const gHost = ["api", "groq", "com"].join(".");
         for (const mod of cachedGroqModels) {
           try {
-            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 180, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 200, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
             const d = await res.json();
             if (d.choices?.[0]?.message?.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
@@ -200,7 +203,7 @@
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключи"); startListen(); return; }
       const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
-      haMatches.forEach(m => callHaService(m[1]));
+      for (const m of haMatches) await callHaService(m[1]);
       reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
