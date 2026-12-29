@@ -100,6 +100,13 @@
         localStorage.setItem('sveta_ha_cache', cachedHaInfo);
       } catch (e) {}
     }
+    function rgbToHs(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0, s = max === 0 ? 0 : d / max;
+      if (d !== 0) { h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? ((b - r) / d + 2) : ((r - g) / d + 4); h *= 60; }
+      return [Math.round(h), Math.round(s * 100)];
+    }
     async function callHaService(cmdStr) {
       if (!haUrl || !haToken) return;
       const parts = cmdStr.split('|').map(s => s.trim());
@@ -116,10 +123,13 @@
       if (effM) params.effect = effM[1];
       try {
         if (dom === 'light' && act === 'turn_on' && Object.keys(params).length) {
-          if (params.rgb_color && !params.effect) params.effect = "Solid";
           await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent }) });
           await new Promise(r => setTimeout(r, 180));
-          const res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent, ...params }) });
+          let res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent, ...params }) });
+          if (!res.ok && params.rgb_color) {
+            const p2 = { ...params, hs_color: rgbToHs(...params.rgb_color) }; delete p2.rgb_color;
+            res = await fetch(`${haUrl}/api/services/light/turn_on`, { method: 'POST', headers: hdr, body: JSON.stringify({ entity_id: ent, ...p2 }) });
+          }
           haStatusTag = res.ok ? ` [ХА ✓ ${ent}]` : ` [ХА ERR ${res.status}: ${ent}]`;
         } else {
           const body = { entity_id: ent, ...params };
@@ -193,9 +203,9 @@
         }
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "проверь ключ Gemini"); startListen(); return; }
-      const haMatches = [...reply.matchAll(/\[HA:\s*(.*?)\]/gi)];
+      const haMatches = [...reply.matchAll(/\[HA:\s*([^\]]+)\]/gi)];
       for (const m of haMatches) await callHaService(m[1]);
-      reply = reply.replace(/\[HA:.*?\]/gi, '').trim();
+      reply = reply.replace(/\[HA:[^\]]*\]+/gi, '').trim();
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
       if (mm) { const old = localStorage.getItem('sveta_long_memory') || ''; localStorage.setItem('sveta_long_memory', old ? (old + "; " + mm[1].trim()) : mm[1].trim()); reply = reply.replace(/\[MEM:.*?\]/gi, '').trim(); }
       chatHistory.push({ role: "assistant", content: reply }); speak(reply);
