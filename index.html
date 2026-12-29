@@ -84,79 +84,77 @@
     function resetTimer() { activeDialog = true; state = 'listening'; clearTimeout(dialogTimer); dialogTimer = setTimeout(() => { activeDialog = false; if (!isBusy) { state = 'sleep'; subtitles.innerText = "Скажи «Светлана», чтобы позвать меня"; } }, 25000); }
     function finishSpeak() { isBusy = false; resetTimer(); startListen(); }
     let curAudio = null, curUrl = null;
-    function pcmToWavUrl(b64) {
-      const bin = atob(b64), len = bin.length, buf = new ArrayBuffer(44 + len), v = new DataView(buf);
+    function b64ToAudioUrl(b64, mime) {
+      const bin = atob(b64), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      if (mime && mime.includes('wav')) return URL.createObjectURL(new Blob([arr], { type: 'audio/wav' }));
+      const buf = new ArrayBuffer(44 + arr.length), v = new DataView(buf);
       const wr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-      wr(0, 'RIFF'); v.setUint32(4, 36 + len, true); wr(8, 'WAVE'); wr(12, 'fmt '); v.setUint32(16, 16, true);
+      wr(0, 'RIFF'); v.setUint32(4, 36 + arr.length, true); wr(8, 'WAVE'); wr(12, 'fmt '); v.setUint32(16, 16, true);
       v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true); v.setUint32(28, 48000, true);
-      v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, len, true);
-      for (let i = 0; i < len; i++) v.setUint8(44 + i, bin.charCodeAt(i));
-      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, arr.length, true);
+      new Uint8Array(buf, 44).set(arr); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
     async function speak(text) {
       isBusy = true; try { rec.stop(); } catch (e) {}
       if (curAudio) { curAudio.pause(); curAudio = null; }
       if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
-      window.speechSynthesis.cancel(); state = 'speaking';
+      window.speechSynthesis.cancel(); subtitles.innerText = text + " ⏳";
       let tag = " [Нет ключа Gemini]";
       if (gemKey) {
         const vName = voices[vIdx].id, gHost = ["generativelanguage", "googleapis", "com"].join(".");
-        for (const m of ["gemini-2.5-flash-preview-tts", "gemini-2.5-flash"]) {
+        for (const m of ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]) {
           try {
             const res = await fetch("https://" + gHost + "/v1beta/models/" + m + ":generateContent", {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-              body: JSON.stringify({ contents: [{ parts: [{ text: "Прочитай на русском живым, тёплым женским голосом с естественной интонацией: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
+              body: JSON.stringify({ contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { languageCode: "ru-RU", voiceConfig: { prebuiltVoiceConfig: { voiceName: vName } } } } })
             });
             const d = await res.json();
             const part = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
             if (part) {
-              curUrl = pcmToWavUrl(part.inlineData.data); subtitles.innerText = text + " [" + vName + "]";
+              curUrl = b64ToAudioUrl(part.inlineData.data, part.inlineData.mimeType); state = 'speaking'; subtitles.innerText = text + " [" + vName + "]";
               const a = new Audio(curUrl); curAudio = a; a.onended = () => { URL.revokeObjectURL(curUrl); curUrl = null; finishSpeak(); };
               a.onerror = () => fallbackSpeak(text, " [WAV сбой]"); a.play().catch(() => fallbackSpeak(text, " [Блок звука]")); return;
             } else if (d.error) tag = " [GemTTS: " + d.error.code + "]";
           } catch (e) { tag = " [GemTTS сеть]"; }
         }
       }
-      fallbackSpeak(text, tag);
+      state = 'speaking'; fallbackSpeak(text, tag);
     }
     function fallbackSpeak(text, tag) { subtitles.innerText = text + (tag || ""); const u = new SpeechSynthesisUtterance(text); u.lang = 'ru-RU'; u.pitch = 1.1; u.rate = 1.0; u.onend = finishSpeak; u.onerror = finishSpeak; window.speechSynthesis.speak(u); }
     async function askSvetlana(userText) {
       isBusy = true; state = 'thinking';
       const isVis = /(камер|посмотри|видишь|глянь|взгляни|кто я|кто рядом|кто тут|как я выгляжу|что у меня|что в руке|что на мне|оцени|покажу|смотри)/i.test(userText);
       const mem = localStorage.getItem('sveta_long_memory') || 'Пока нет записей.';
-      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-3 предложения, без смайликов. Для живой интонации в голосе используй многоточия (...), тире и короткие фразы. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
+      const sys = "Ты — Светлана, умная, живая девушка-робот (твой мозг в планшете, скоро получишь тело на ESP32-S3). Говори на «ты», естественно, с легкой иронией и теплотой, 1-2 коротких предложения, без смайликов. Используй многоточия (...) и тире для живой интонации. Память о хозяине: [" + mem + "]. Если просят что-то запомнить, в конце добавь [MEM: факт].";
       chatHistory.push({ role: "user", content: userText });
-      if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
+      if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
       let reply = "", errTxt = "";
       if (isVis) {
         const imgB64 = captureFrame();
         if (!imgB64) { isBusy = false; state = 'sleep'; subtitles.innerText = "Камера не даёт кадр (w=" + video.videoWidth + "). Проверь окошко слева сверху!"; startListen(); return; }
         if (!gemKey) { isBusy = false; state = 'sleep'; subtitles.innerText = "Не введён ключ Gemini во 2-е поле! Нажми «Ключи» сверху."; startListen(); return; }
-        subtitles.innerText = "Смотрю в камеру (Gemini)...";
-        const gModels = ["gemini-3.5-flash-lite", "gemini-3-flash", "gemini-2.5-flash"];
-        for (const gm of gModels) {
+        subtitles.innerText = "Смотрю...";
+        for (const gm of ["gemini-3.5-flash-lite", "gemini-3-flash"]) {
           try {
             const gApi = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/" + gm + ":generateContent";
             const res = await fetch(gApi, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey }, body: JSON.stringify({ contents: [{ parts: [{ text: sys + "\nСобеседник: " + userText }, { inline_data: { mime_type: "image/jpeg", data: imgB64 } }] }] }) });
             const d = await res.json();
-            if (d.candidates && d.candidates[0] && d.candidates[0].content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
-            else if (d.error) errTxt = "Gemini (" + gm + "): " + d.error.message;
+            if (d.candidates?.[0]?.content) { reply = d.candidates[0].content.parts[0].text.trim(); if (reply) break; }
+            else if (d.error) errTxt = "Gemini: " + d.error.message;
           } catch (e) { errTxt = "Gemini сеть: " + e.message; }
         }
       } else if (groqKey) {
         subtitles.innerText = "Думаю...";
-        try {
-          const gHost = ["api", "groq", "com"].join(".");
-          const mRes = await fetch("https://" + gHost + "/openai/v1/models", { headers: { 'Authorization': 'Bearer ' + groqKey } });
-          const mData = await mRes.json();
-          const cands = (mData.data || []).map(m => m.id).filter(id => /(llama|qwen|gemma|gpt|mistral|deepseek)/i.test(id) && !/(whisper|guard|tts|orpheus|vision)/i.test(id));
-          for (const mod of cands) {
-            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
+        const gHost = ["api", "groq", "com"].join(".");
+        for (const mod of ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]) {
+          try {
+            const res = await fetch("https://" + gHost + "/openai/v1/chat/completions", { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + groqKey }, body: JSON.stringify({ model: mod, temperature: 0.75, max_tokens: 160, messages: [{ role: "system", content: sys }, ...chatHistory] }) });
             const d = await res.json();
-            if (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
+            if (d.choices?.[0]?.message?.content) { reply = d.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(); if (reply) break; }
             else if (d.error) errTxt = d.error.message;
-          }
-        } catch (e) { errTxt = e.message; }
+          } catch (e) { errTxt = e.message; }
+        }
       }
       if (!reply) { isBusy = false; state = 'sleep'; subtitles.innerText = "Сбой ИИ: " + (errTxt || "повтори еще раз"); startListen(); return; }
       const mm = reply.match(/\[MEM:\s*(.*?)\]/i);
@@ -168,7 +166,7 @@
     if (rec) {
       rec.lang = 'ru-RU'; rec.continuous = false; rec.interimResults = false;
       rec.onresult = (e) => { const t = e.results[0][0].transcript.trim(); if (activeDialog || /(светлана|света|светик)/i.test(t)) askSvetlana(t); else subtitles.innerText = "Фоном: «" + t + "» (жду имя Светлана)"; };
-      rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 1200); };
+      rec.onend = () => { if (isStarted && !isBusy) setTimeout(startListen, 600); };
     }
     function startListen() { if (rec && isStarted && !isBusy) try { rec.start(); } catch (e) {} }
     document.body.onclick = (e) => { if (e.target.closest('#startOverlay') || e.target.closest('.top-btns') || isBusy) return; resetTimer(); subtitles.innerText = "Слушаю тебя..."; startListen(); };
