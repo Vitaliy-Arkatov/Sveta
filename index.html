@@ -91,7 +91,7 @@
       if (elKey) {
         try {
           const elHost = ["api", "elevenlabs", "io"].join(".");
-          const res = await fetch("https://" + elHost + "/v1/text-to-speech/PZhi1QpQl0Z9H9WfRfYS", {
+          const res = await fetch("https://" + elHost + "/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL", {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey },
             body: JSON.stringify({ text: text, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.8 } })
           });
